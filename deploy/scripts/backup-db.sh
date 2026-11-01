@@ -22,6 +22,8 @@ KEEP_DAYS="${KEEP_DAYS:-14}"
 APP_DIR="${APP_DIR:-/opt/shanshang/current/server}"
 
 umask 077
+# runuser / cron 切到服务用户后工作目录可能还是 /root（无权限），find 等命令会因此报错退出
+cd /
 
 if [[ ! -f "$DB_FILE" ]]; then
   echo "数据库不存在：$DB_FILE" >&2
