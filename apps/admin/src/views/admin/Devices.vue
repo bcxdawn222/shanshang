@@ -29,15 +29,18 @@
     </div>
 
     <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
-    <el-table v-else v-loading="loading" :data="filtered" border stripe :empty-text="emptyText('暂无设备')">
+    <el-table v-else v-loading="loading" :data="filtered" border stripe>
+      <template #empty>
+        <el-empty :image-size="80" :description="emptyText('暂无设备')" />
+      </template>
       <el-table-column prop="code" label="设备码" width="120">
         <template #default="{ row }"><code>{{ row.code }}</code></template>
       </el-table-column>
       <el-table-column label="名称" min-width="120">
-        <template #default="{ row }">{{ row.name || '—' }}</template>
+        <template #default="{ row }">{{ row.name || '-' }}</template>
       </el-table-column>
       <el-table-column label="摆放地点" min-width="140">
-        <template #default="{ row }">{{ row.location || '—' }}</template>
+        <template #default="{ row }">{{ row.location || '-' }}</template>
       </el-table-column>
       <el-table-column label="状态" width="90" align="center">
         <template #default="{ row }">
@@ -52,24 +55,25 @@
       <el-table-column label="背景" width="80" align="center">
         <template #default="{ row }">{{ BG_TEXT[row.background] || BG_TEXT.black }}</template>
       </el-table-column>
-      <el-table-column prop="lastSeenAt" label="最后在线" width="160" sortable>
+      <el-table-column prop="lastSeenAt" label="最后在线" width="160" align="center" class-name="num" sortable>
         <template #default="{ row }">{{ fmtTime(row.lastSeenAt) }}</template>
       </el-table-column>
-      <el-table-column prop="boundAt" label="绑定时间" width="160" sortable>
+      <el-table-column prop="boundAt" label="绑定时间" width="160" align="center" class-name="num" sortable>
         <template #default="{ row }">{{ fmtTime(row.boundAt) }}</template>
       </el-table-column>
       <el-table-column label="操作" width="180" fixed="right">
         <template #default="{ row }">
           <el-button v-if="row.status === 'pending'" link type="primary" @click="openBind(row)">绑定</el-button>
           <el-button v-if="row.boundAt" link @click="openEdit(row)">编辑</el-button>
-          <el-button v-if="row.status !== 'disabled'" link type="warning" @click="toggle(row, 'disable')">停用</el-button>
-          <el-button v-else link type="primary" @click="toggle(row, 'enable')">启用</el-button>
+          <el-button v-if="row.status === 'disabled'" link type="primary" @click="toggle(row, 'enable')">启用</el-button>
+          <!-- 破坏性操作统一放最后、红色 -->
+          <el-button v-if="row.status !== 'disabled'" link type="danger" @click="toggle(row, 'disable')">停用</el-button>
           <el-button v-if="row.status === 'pending'" link type="danger" :loading="removing === row.id" :disabled="!!removing" @click="remove(row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="dialog.open" :title="dialog.mode === 'bind' ? '绑定设备' : '编辑设备'" width="440px">
+    <el-dialog v-model="dialog.open" :title="dialog.mode === 'bind' ? '绑定设备' : '编辑设备'" width="520px">
       <el-form ref="formRef" :model="dialog.form" :rules="rules" label-width="80px" @submit.prevent="submit">
         <el-form-item v-if="dialog.mode === 'bind'" label="设备码" prop="code">
           <el-input v-model.trim="dialog.form.code" maxlength="8" placeholder="屏幕上显示的 8 位码" style="text-transform: uppercase" />
@@ -235,13 +239,21 @@ onMounted(load);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px 12px;
+  gap: 12px;
 }
 .head-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+}
+/* 间距统一交给 gap，去掉 Element Plus 相邻按钮的默认左外边距 */
+.head-actions .el-button + .el-button {
+  margin-left: 0;
+}
+/* 数字、时间列等宽数字，便于纵向比对 */
+:deep(.num) {
+  font-variant-numeric: tabular-nums;
 }
 .search {
   width: 240px;

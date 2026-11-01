@@ -1,6 +1,6 @@
 <template>
   <div class="brand">
-    <!-- 未配置 logoUrl 时用定稿的 B 版图标（ACC-05，design/logo/logo-b-icon.svg） -->
+    <!-- 未配置 logoUrl 时用默认 S 图标（ACC-05，public/logo.png，从品牌图裁出，不含英文字标） -->
     <img :src="mediaUrl(store.settings.logoUrl) || DEFAULT_LOGO" alt="" class="logo" />
     <span class="name">{{ store.settings.platformName }}</span>
   </div>
@@ -10,14 +10,14 @@
 import { mediaUrl } from '../api.js';
 import { store } from '../store.js';
 
-const DEFAULT_LOGO = `${import.meta.env.BASE_URL}favicon.svg`;
+const DEFAULT_LOGO = `${import.meta.env.BASE_URL}logo.png`;
 </script>
 
 <style scoped>
 .brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 .logo {
   width: 32px;

@@ -60,7 +60,8 @@
       <!-- 格位内的空格：点击上传 -->
       <div v-for="n in filtering ? 0 : emptySlots" :key="`empty-${n}`" class="cell add" role="button" tabindex="0" @click="openUpload" @keyup.enter="openUpload" @keydown.space.prevent="openUpload">
         <el-icon :size="32"><Plus /></el-icon>
-        <span>上传服饰</span>
+        <span class="add-title">上传服饰</span>
+        <span class="add-sub">空闲格位，点击上传</span>
       </div>
       <!-- 格位已满：再点“+”提示联系管理员（GAR-02） -->
       <div v-if="!filtering && emptySlots === 0" class="cell add locked" role="button" tabindex="0" @click="contactAdmin" @keyup.enter="contactAdmin" @keydown.space.prevent="contactAdmin">
@@ -72,9 +73,11 @@
     <el-dialog v-model="dialog" title="上传服饰" width="560px" :close-on-click-modal="false" @closed="resetForm">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px">
         <el-form-item label="服饰图片" prop="file">
-          <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" aria-label="服饰图片" @change="onFile" />
-          <div class="muted">JPG / PNG / WebP，不超过 10MB；建议平铺或模特正面图，背景干净</div>
-          <img v-if="preview" :src="preview" alt="预览" class="preview" loading="lazy" decoding="async" />
+          <div class="file-box">
+            <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" aria-label="服饰图片" @change="onFile" />
+            <div class="muted">JPG / PNG / WebP，不超过 10MB；建议平铺或模特正面图，背景干净</div>
+            <img v-if="preview" :src="preview" alt="预览" class="preview" loading="lazy" decoding="async" />
+          </div>
         </el-form-item>
         <el-form-item label="名称" prop="title">
           <el-input v-model.trim="form.title" maxlength="40" placeholder="如：法式碎花连衣裙" />
@@ -318,10 +321,28 @@ onUnmounted(() => clearInterval(timer));
 .cell {
   min-height: 300px;
 }
+/* 卡片悬停：轻微上浮 + 阴影，不做缩放；尊重减少动效设置 */
+.cell.el-card {
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.cell.el-card:hover {
+  transform: translateY(-2px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cell.el-card,
+  .add {
+    transition: none;
+  }
+  .cell.el-card:hover {
+    transform: none;
+  }
+}
+/* 图片固定 3:4 比例预留空间，加载前后不跳动 */
 .thumb {
   display: block;
   width: 100%;
-  height: 180px;
+  aspect-ratio: 3 / 4;
+  max-height: 260px;
   object-fit: cover;
   background: var(--el-fill-color-light);
 }
@@ -411,11 +432,31 @@ onUnmounted(() => clearInterval(timer));
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
 }
+.add {
+  transition: border-color 0.2s ease, color 0.2s ease, background-color 0.2s ease;
+}
+.add-title {
+  font-weight: 600;
+}
+.add-sub {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
 .add:hover,
 .add:focus-visible {
   border-color: var(--el-color-primary);
   color: var(--el-color-primary);
+  background: var(--glass-accent-fill);
   outline: none;
+}
+.add:focus-visible {
+  box-shadow: 0 0 0 3px rgba(var(--el-color-primary-rgb), 0.25);
+}
+.add:active {
+  background: rgba(var(--el-color-primary-rgb), 0.18);
+}
+.countdown {
+  font-variant-numeric: tabular-nums;
 }
 .add.locked {
   background: var(--el-fill-color-light);

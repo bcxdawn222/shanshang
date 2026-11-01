@@ -30,7 +30,7 @@
         <div v-else class="thumb empty">图片已清理</div>
         <el-descriptions :column="1" border class="desc">
           <el-descriptions-item label="短码">{{ snap.code }}</el-descriptions-item>
-          <el-descriptions-item label="服饰">{{ snap.garmentTitle || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="服饰">{{ snap.garmentTitle || '-' }}</el-descriptions-item>
           <el-descriptions-item label="生成时间">{{ fmtTime(snap.createdAt) }}</el-descriptions-item>
           <el-descriptions-item label="过期时间">{{ fmtTime(snap.expiresAt) }}</el-descriptions-item>
           <el-descriptions-item label="状态">
@@ -82,19 +82,21 @@
         <el-button @click="onFilter">搜索</el-button>
         <el-button :loading="exporting" @click="onExport">导出</el-button>
       </div>
-      <el-table v-loading="rLoading" :data="records" border stripe empty-text="暂无核销记录">
-        <el-table-column label="核销时间" width="150">
+      <LoadError v-if="rError" :message="rError" :loading="rLoading" @retry="loadRecords" />
+      <el-table v-else v-loading="rLoading" :data="records" border stripe empty-text="暂无核销记录">
+        <el-table-column label="核销时间" width="150" class-name="num">
           <template #default="{ row }">{{ fmtTime(row.redeemedAt) }}</template>
         </el-table-column>
-        <el-table-column prop="code" label="短码" width="90" align="center" />
+        <el-table-column prop="code" label="短码" width="90" align="center" class-name="num" />
         <el-table-column label="服饰" min-width="140" show-overflow-tooltip>
-          <template #default="{ row }">{{ row.garmentTitle || '—' }}</template>
+          <template #default="{ row }">{{ row.garmentTitle || '-' }}</template>
         </el-table-column>
-        <el-table-column label="生成时间" width="150" class-name="wide-only" label-class-name="wide-only">
+        <el-table-column label="生成时间" width="150" class-name="wide-only num" label-class-name="wide-only">
           <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
         </el-table-column>
       </el-table>
       <el-pagination
+        v-if="!rError"
         v-model:current-page="page"
         v-model:page-size="pageSize"
         class="pager"
@@ -114,6 +116,7 @@ import { ElMessage } from 'element-plus';
 import { onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, apiDownload, mediaUrl } from '../../api.js';
+import LoadError from '../../components/LoadError.vue';
 import { SNAPSHOT_STATE_TAG, SNAPSHOT_STATE_TEXT, fmtTime } from '../../store.js';
 
 const route = useRoute();
@@ -131,6 +134,8 @@ const total = ref(0);
 const page = ref(1);
 const pageSize = ref(20);
 const rLoading = ref(false);
+// 核销记录加载失败的原因；非空时表格位置显示 LoadError
+const rError = ref('');
 
 async function lookup(body) {
   looking.value = true;
@@ -180,8 +185,9 @@ async function loadRecords() {
     const res = await api('merchant/redemptions', { query: { page: page.value, pageSize: pageSize.value, ...filterQuery() } });
     records.value = res.items;
     total.value = res.total;
+    rError.value = '';
   } catch (e) {
-    ElMessage.error(e.message);
+    rError.value = e.message || '加载失败';
   } finally {
     rLoading.value = false;
   }
@@ -265,7 +271,7 @@ onMounted(loadRecords);
   height: 213px;
   flex: none;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 10px;
+  border-radius: 12px;
 }
 .thumb.empty {
   display: flex;
@@ -285,6 +291,10 @@ onMounted(loadRecords);
 .pager {
   margin-top: 16px;
   justify-content: flex-end;
+}
+/* 时间、短码列等宽数字，便于纵向比对 */
+:deep(.num) {
+  font-variant-numeric: tabular-nums;
 }
 .filters {
   display: flex;
@@ -311,8 +321,22 @@ onMounted(loadRecords);
   .snap {
     justify-content: center;
   }
+  /* 375px：快照图占满宽度（3:4 预留空间），说明表格和确认按钮各占一行 */
+  .thumb {
+    width: 100%;
+    max-width: 260px;
+    height: auto;
+    aspect-ratio: 3 / 4;
+  }
   .desc {
     min-width: 100%;
+  }
+  .code-input {
+    letter-spacing: 6px;
+  }
+  .filters .range {
+    max-width: none;
+    width: 100%;
   }
   .pager {
     justify-content: center;

@@ -17,7 +17,10 @@
     </div>
 
     <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
-    <el-table v-else v-loading="loading" :data="filtered" border stripe :empty-text="emptyText('暂无专题')">
+    <el-table v-else v-loading="loading" :data="filtered" border stripe>
+      <template #empty>
+        <el-empty :image-size="80" :description="emptyText('暂无专题')" />
+      </template>
       <el-table-column label="海报" width="100">
         <template #default="{ row }">
           <el-image
@@ -39,7 +42,7 @@
           <span class="muted" style="margin-left: 8px">{{ garmentNames(row.garmentIds) }}</span>
         </template>
       </el-table-column>
-      <el-table-column prop="sort" label="排序" width="90" align="center" sortable />
+      <el-table-column prop="sort" label="排序" width="90" align="right" class-name="num" sortable />
       <el-table-column label="状态" width="90" align="center">
         <template #default="{ row }">
           <el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? '启用' : '停用' }}</el-tag>
@@ -267,7 +270,15 @@ onMounted(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+}
+/* 间距统一交给 gap，去掉 Element Plus 相邻按钮的默认左外边距 */
+.head-actions .el-button + .el-button {
+  margin-left: 0;
+}
+/* 数字、时间列等宽数字，便于纵向比对 */
+:deep(.num) {
+  font-variant-numeric: tabular-nums;
 }
 .search {
   width: 240px;
@@ -312,7 +323,7 @@ onMounted(() => {
   width: 24px;
   height: 24px;
   object-fit: cover;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 .unit {
   margin-left: 12px;

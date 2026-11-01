@@ -1,10 +1,13 @@
 <template>
   <el-card v-loading="loading" shadow="never">
-    <el-row :gutter="24">
+    <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
+    <!-- 管理员未配置任何联系方式时给空状态，避免一屏 '-' -->
+    <el-empty v-else-if="loaded && !info.phone && !info.address && !info.wechatQrUrl" :image-size="80" description="管理员尚未配置联系方式" />
+    <el-row v-else :gutter="24">
       <el-col :xs="24" :md="14" :lg="16">
         <el-descriptions :column="1" border>
-          <el-descriptions-item label="联系电话">{{ info.phone || '—' }}</el-descriptions-item>
-          <el-descriptions-item label="地址">{{ info.address || '—' }}</el-descriptions-item>
+          <el-descriptions-item label="联系电话">{{ info.phone || '-' }}</el-descriptions-item>
+          <el-descriptions-item label="地址">{{ info.address || '-' }}</el-descriptions-item>
         </el-descriptions>
       </el-col>
       <el-col :xs="24" :md="10" :lg="8">
@@ -28,23 +31,30 @@
 </template>
 
 <script setup>
-import { ElMessage } from 'element-plus';
 import { onMounted, ref } from 'vue';
 import { api, mediaUrl } from '../../api.js';
+import LoadError from '../../components/LoadError.vue';
 
 const info = ref({ phone: '', address: '', wechatQrUrl: '' });
 const loading = ref(false);
+// loaded：至少成功加载过一次；loadError：最近一次加载失败原因
+const loaded = ref(false);
+const loadError = ref('');
 
-onMounted(async () => {
+async function load() {
   loading.value = true;
   try {
     info.value = await api('merchant/contact');
+    loaded.value = true;
+    loadError.value = '';
   } catch (e) {
-    ElMessage.error(e.message);
+    loadError.value = e.message || '加载失败';
   } finally {
     loading.value = false;
   }
-});
+}
+
+onMounted(load);
 </script>
 
 <style scoped>

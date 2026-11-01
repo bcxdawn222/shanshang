@@ -1,8 +1,11 @@
 <template>
   <div>
+    <!-- 余额 / 充值信息加载失败：不显示默认的 0 余额，改为可重试的错误面板 -->
+    <LoadError v-if="infoError" class="block" :message="infoError" :loading="loading" @retry="loadInfo" />
+    <template v-else>
     <el-alert
       v-if="info.hidden"
-      type="error"
+      type="warning"
       show-icon
       :closable="false"
       class="block"
@@ -12,7 +15,8 @@
     <el-row :gutter="16" class="block">
       <el-col :span="8">
         <el-card v-loading="loading" shadow="never">
-          <el-statistic title="当前余额（积分）" :value="Number(info.balance ?? 0)" :precision="2" :value-style="info.balance < 0 ? { color: 'var(--el-color-danger)' } : undefined" />
+          <el-statistic title="当前余额（积分）" :value="Number(info.balance ?? 0)" :precision="2" :value-style="info.balance < 0 ? { color: 'var(--el-color-danger)' } : info.hidden ? { color: 'var(--el-color-warning)' } : undefined" />
+          <div v-if="info.hidden && info.balance >= 0" class="low-hint">低于 {{ fmtPoints(info.hideThreshold) }} 积分展示阈值</div>
         </el-card>
       </el-col>
       <el-col :span="8">
@@ -42,6 +46,7 @@
         </div>
       </div>
     </el-card>
+    </template>
 
     <el-card shadow="never">
       <template #header>
@@ -59,7 +64,7 @@
       </template>
       <LoadError v-if="lError" :message="lError" :loading="lLoading" @retry="loadLedger" />
       <el-table v-else v-loading="lLoading" :data="ledger" border stripe empty-text="暂无流水">
-        <el-table-column label="时间" width="150">
+        <el-table-column label="时间" width="150" class-name="num">
           <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
         </el-table-column>
         <el-table-column label="类型" width="110" align="center">
@@ -67,22 +72,22 @@
             <el-tag :type="LEDGER_TYPE_TAG[row.type]" size="small">{{ LEDGER_TYPE_TEXT[row.type] || row.type }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="变动" width="110" align="right">
+        <el-table-column label="变动" width="110" align="right" class-name="num">
           <template #default="{ row }">
             <span :class="row.amount < 0 ? 'danger' : 'success'">{{ fmtPoints(row.amount, true) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="变动后余额" width="110" align="right">
+        <el-table-column label="变动后余额" width="110" align="right" class-name="num">
           <template #default="{ row }">{{ fmtPoints(row.balanceAfter) }}</template>
         </el-table-column>
         <el-table-column label="服饰" min-width="140" show-overflow-tooltip>
-          <template #default="{ row }">{{ row.garmentId ? row.garmentTitle || `服饰 #${row.garmentId}` : '—' }}</template>
+          <template #default="{ row }">{{ row.garmentId ? row.garmentTitle || `服饰 #${row.garmentId}` : '-' }}</template>
         </el-table-column>
-        <el-table-column label="时长" width="90" align="center">
-          <template #default="{ row }">{{ row.durationMs ? fmtDuration(row.durationMs) : '—' }}</template>
+        <el-table-column label="时长" width="90" align="center" class-name="num">
+          <template #default="{ row }">{{ row.durationMs ? fmtDuration(row.durationMs) : '-' }}</template>
         </el-table-column>
         <el-table-column label="备注" min-width="160" show-overflow-tooltip>
-          <template #default="{ row }">{{ row.note || '—' }}</template>
+          <template #default="{ row }">{{ row.note || '-' }}</template>
         </el-table-column>
       </el-table>
       <el-pagination
@@ -111,6 +116,8 @@ import { LEDGER_TYPE_TAG, LEDGER_TYPE_TEXT, fmtDuration, fmtPoints, fmtTime } fr
 const info = ref({ balance: 0, usageMs: 0, hideThreshold: 5, hidden: false });
 const recharge = ref({ contact: '', qrUrl: '' });
 const loading = ref(false);
+// 余额 / 充值信息加载失败的原因；非空时顶部信息区显示 LoadError
+const infoError = ref('');
 
 const ledger = ref([]);
 const total = ref(0);
@@ -128,8 +135,9 @@ async function loadInfo() {
     const [p, r] = await Promise.all([api('merchant/points'), api('merchant/recharge')]);
     info.value = p;
     recharge.value = r;
+    infoError.value = '';
   } catch (e) {
-    ElMessage.error(e.message);
+    infoError.value = e.message || '加载失败';
   } finally {
     loading.value = false;
   }
@@ -207,9 +215,22 @@ onMounted(refresh);
 }
 .block :deep(.el-statistic__content) {
   line-height: 32px;
+  font-variant-numeric: tabular-nums;
+}
+/* 统计数值、时间、积分列等宽数字，便于纵向比对 */
+.stat-value,
+:deep(.num) {
+  font-variant-numeric: tabular-nums;
+}
+.low-hint {
+  margin-top: 4px;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--el-color-warning);
 }
 .recharge {
   display: flex;
+  flex-wrap: wrap;
   gap: 24px;
   align-items: flex-start;
 }

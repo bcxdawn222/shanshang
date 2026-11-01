@@ -8,6 +8,13 @@
  * 注意：el-dialog 默认不 append-to-body，遮罩是 position: fixed。
  * backdrop-filter 会让祖先元素成为 fixed 的包含块，所以 .el-main / .el-container
  * 这类对话框的祖先上不要加 backdrop-filter / transform。
+ *
+ * 圆角刻度（全站只用这几档，新增样式请对齐）：
+ * -  6px  tag、下拉选项、骨架屏条目等小块
+ * -  8px  输入框 / 下拉框 / 数字框 / 分页按钮
+ * - 10px  按钮、菜单项、提示条
+ * - 12px  弹出层、表格容器、消息提示、内嵌状态面板（如加载失败）
+ * - 20px  卡片、对话框、消息框
  */
 
 /* ---------- 浅色 ---------- */
@@ -230,7 +237,8 @@ html.dark .el-card {
   right: calc(var(--el-dialog-padding-primary) - 12px);
 }
 .el-message-box {
-  --el-messagebox-border-radius: 16px;
+  /* 与对话框同一档 20px */
+  --el-messagebox-border-radius: 20px;
   --el-messagebox-padding-primary: 18px;
   background-color: var(--glass-bg-strong);
   border: 1px solid var(--glass-edge);
@@ -345,6 +353,26 @@ html.dark .el-card {
 }
 .el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
   box-shadow: 0 2px 8px rgba(var(--el-color-primary-rgb), 0.28);
+}
+/* 按下时轻微下沉 1px（link / text 按钮、禁用和加载中不动）；保留 Element Plus 原有的颜色过渡 */
+.el-button:not(.is-link):not(.is-text) {
+  transition:
+    background-color 0.1s,
+    border-color 0.1s,
+    color 0.1s,
+    box-shadow 150ms ease-out,
+    transform 150ms ease-out;
+}
+.el-button:not(.is-link):not(.is-text):not(.is-disabled):not(.is-loading):active {
+  transform: translateY(1px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .el-button:not(.is-link):not(.is-text) {
+    transition: none;
+  }
+  .el-button:not(.is-link):not(.is-text):not(.is-disabled):not(.is-loading):active {
+    transform: none;
+  }
 }
 .el-input__wrapper.is-focus,
 .el-textarea__inner:focus,
@@ -466,6 +494,24 @@ html.dark .el-card {
 }
 .el-tabs__item.is-active {
   font-weight: 600;
+}
+
+/* ---------- 骨架屏：半透明底色，叠在玻璃面上不发灰 ---------- */
+.el-skeleton {
+  --el-skeleton-color: rgba(0, 0, 0, 0.06);
+  --el-skeleton-to-color: rgba(0, 0, 0, 0.11);
+}
+html.dark .el-skeleton {
+  --el-skeleton-color: rgba(255, 255, 255, 0.07);
+  --el-skeleton-to-color: rgba(255, 255, 255, 0.13);
+}
+.el-skeleton__item:not(.el-skeleton__circle) {
+  border-radius: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .el-skeleton.is-animated .el-skeleton__item {
+    animation: none;
+  }
 }
 
 /* ---------- 键盘焦点：统一 :focus-visible 描边（鼠标点击不显示） ---------- */

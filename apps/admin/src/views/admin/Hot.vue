@@ -6,13 +6,16 @@
     </div>
 
     <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
-    <el-table v-else v-loading="loading" :data="rows" border stripe empty-text="暂无数据" :row-class-name="rowClass">
-      <el-table-column label="排名" width="70" align="center">
-        <template #default="{ row }">{{ row.rank ?? '—' }}</template>
+    <el-table v-else v-loading="loading" :data="rows" border stripe :row-class-name="rowClass">
+      <template #empty>
+        <el-empty :image-size="80" description="近 7 天暂无试穿数据" />
+      </template>
+      <el-table-column label="排名" width="70" align="center" class-name="num">
+        <template #default="{ row }">{{ row.rank ?? '-' }}</template>
       </el-table-column>
       <el-table-column prop="title" label="服饰" min-width="160" show-overflow-tooltip />
       <el-table-column prop="brandName" label="品牌" min-width="120" show-overflow-tooltip />
-      <el-table-column label="近 7 天试穿" width="110" align="right">
+      <el-table-column label="近 7 天试穿" width="110" align="right" class-name="num">
         <template #default="{ row }">{{ row.tryonCount ?? 0 }} 次</template>
       </el-table-column>
       <el-table-column label="状态" width="100" align="center">
@@ -110,5 +113,9 @@ onMounted(load);
 <style scoped>
 :deep(.row-removed) {
   color: var(--el-text-color-placeholder);
+}
+/* 数字列等宽数字，便于纵向比对 */
+:deep(.num) {
+  font-variant-numeric: tabular-nums;
 }
 </style>

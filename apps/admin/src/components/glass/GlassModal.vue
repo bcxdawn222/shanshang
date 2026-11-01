@@ -199,7 +199,7 @@ onBeforeUnmount(() => {
 }
 .g-modal__header {
   padding-right: 32px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
   font-size: 16px;
   font-weight: 600;
   line-height: 1.4;
@@ -234,7 +234,7 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 18px;
+  margin-top: 16px;
 }
 
 .g-modal-enter-active,

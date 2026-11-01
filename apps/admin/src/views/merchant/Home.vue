@@ -32,26 +32,36 @@
       </div>
     </el-card>
 
-    <!-- 统计卡片：宽屏一行三块，窄屏一块一行 -->
-    <el-row v-if="account.status === 'approved' && points" :gutter="16">
-      <el-col :xs="24" :sm="8">
-        <el-card shadow="never" class="card">
+    <!-- 统计卡片：宽屏一行三块（余额为主指标，略宽），窄屏一块一行；积分加载中显示同形骨架 -->
+    <el-row v-if="account.status === 'approved' && (points || pointsLoading)" :gutter="16" class="stat-row">
+      <el-col :xs="24" :sm="10">
+        <el-card shadow="never" class="card stat-card primary">
           <div class="stat-title">当前余额</div>
-          <div class="stat-value" :style="points.balance < 0 ? { color: 'var(--el-color-danger)' } : undefined">
+          <el-skeleton v-if="!points" animated class="stat-skeleton">
+            <template #template>
+              <el-skeleton-item variant="text" style="width: 120px; height: 28px" />
+            </template>
+          </el-skeleton>
+          <div v-else class="stat-value" :class="{ negative: points.balance < 0 }">
             {{ fmtPoints(points.balance) }} <span class="stat-unit">积分</span>
           </div>
         </el-card>
       </el-col>
-      <el-col :xs="24" :sm="8">
-        <el-card shadow="never" class="card">
+      <el-col :xs="24" :sm="7">
+        <el-card shadow="never" class="card stat-card">
           <div class="stat-title">累计试穿时长</div>
-          <div class="stat-value">{{ fmtDuration(points.usageMs) }}</div>
+          <el-skeleton v-if="!points" animated class="stat-skeleton">
+            <template #template>
+              <el-skeleton-item variant="text" style="width: 96px; height: 24px" />
+            </template>
+          </el-skeleton>
+          <div v-else class="stat-value">{{ fmtDuration(points.usageMs) }}</div>
         </el-card>
       </el-col>
-      <el-col :xs="24" :sm="8">
-        <el-card shadow="never" class="card">
+      <el-col :xs="24" :sm="7">
+        <el-card shadow="never" class="card stat-card">
           <div class="stat-title">积分与充值</div>
-          <div class="stat-value">
+          <div class="stat-action">
             <el-button type="primary" link @click="router.push('/merchant/points')">查看流水 / 去充值</el-button>
           </div>
         </el-card>
@@ -63,7 +73,7 @@
       <el-col :xs="24" :lg="account.status === 'approved' ? 14 : 24">
         <el-card shadow="never" class="card">
           <template #header>账号信息</template>
-          <el-descriptions :column="2" border>
+          <el-descriptions :column="narrow ? 1 : 2" border>
             <el-descriptions-item label="用户名">{{ account.username }}</el-descriptions-item>
             <el-descriptions-item label="状态">
               <el-tag :type="STATUS_TAG[account.status]">{{ STATUS_TEXT[account.status] }}</el-tag>
@@ -73,7 +83,7 @@
               <span class="muted">（如需修改请联系管理员）</span>
             </el-descriptions-item>
             <el-descriptions-item label="服饰格位">{{ m.slotQuota }} 格</el-descriptions-item>
-            <el-descriptions-item label="联系方式">{{ m.contact || '—' }}</el-descriptions-item>
+            <el-descriptions-item label="联系方式">{{ m.contact || '-' }}</el-descriptions-item>
             <el-descriptions-item label="注册时间">{{ fmtTime(account.createdAt) }}</el-descriptions-item>
           </el-descriptions>
         </el-card>
@@ -97,11 +107,28 @@
       </el-col>
     </el-row>
   </div>
+
+  <!-- 首次加载：与最终布局同形的骨架（账号信息 + 资料设置） -->
+  <el-row v-else-if="!loadError" :gutter="16" aria-busy="true">
+    <el-col :xs="24" :lg="14">
+      <el-card shadow="never" class="card">
+        <el-skeleton animated :rows="4" />
+      </el-card>
+    </el-col>
+    <el-col :xs="24" :lg="10">
+      <el-card shadow="never" class="card">
+        <el-skeleton animated :rows="3" />
+      </el-card>
+    </el-col>
+  </el-row>
+  <el-empty v-else description="账号信息加载失败，请检查网络后重试" :image-size="72">
+    <el-button type="primary" @click="reload">重新加载</el-button>
+  </el-empty>
 </template>
 
 <script setup>
 import { ElMessage } from 'element-plus';
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { api } from '../../api.js';
 import { useRouter } from 'vue-router';
 import { STATUS_TAG, STATUS_TEXT, fmtDuration, fmtPoints, fmtTime, store } from '../../store.js';
@@ -122,23 +149,43 @@ function fill(a) {
   form.shopLocation = a.merchant.shopLocation;
 }
 
-onMounted(async () => {
+// 首次加载失败时显示空状态 + 重新加载；积分请求进行中时显示同形骨架
+const loadError = ref(false);
+const pointsLoading = ref(false);
+
+async function reload() {
+  loadError.value = false;
   try {
     fill((await api('merchant/profile')).account);
   } catch (e) {
     ElMessage.error(e.message);
+    loadError.value = true;
     return;
   }
   // 积分接口只对已审核商家开放；失败不打扰（服务端未就绪时也不影响概览）
   if (account.value?.status === 'approved') {
-    const [p, g] = await Promise.all([
-      api('merchant/points').catch(() => null),
-      api('merchant/garments').catch(() => null),
-    ]);
-    points.value = p;
-    garments.value = g?.items ?? null;
+    pointsLoading.value = true;
+    try {
+      const [p, g] = await Promise.all([
+        api('merchant/points').catch(() => null),
+        api('merchant/garments').catch(() => null),
+      ]);
+      points.value = p;
+      garments.value = g?.items ?? null;
+    } finally {
+      pointsLoading.value = false;
+    }
   }
-});
+}
+
+onMounted(reload);
+
+// 窄屏（< 768px）账号信息改单列，避免横向滚动
+const mq = window.matchMedia('(max-width: 767px)');
+const narrow = ref(mq.matches);
+const onMq = (e) => (narrow.value = e.matches);
+mq.addEventListener('change', onMq);
+onBeforeUnmount(() => mq.removeEventListener('change', onMq));
 
 // 待办：余额低于隐藏阈值（服饰已暂停展示）、有服饰被驳回；留言没有“未读”数据，不做该条
 const todos = computed(() => {
@@ -188,15 +235,52 @@ async function save() {
 .card {
   margin-bottom: 16px;
 }
+/* 同一行指标卡等高 */
+.stat-row > .el-col {
+  display: flex;
+}
+.stat-card {
+  flex: 1;
+  min-width: 0;
+}
 .stat-title {
   color: var(--el-text-color-secondary);
   font-size: 13px;
+  line-height: 20px;
 }
 .stat-value {
   margin-top: 8px;
-  font-size: 22px;
+  font-size: 24px;
   font-weight: 600;
   /* 文字行高（与链接按钮同高），不是控件高度，保持 32px */
+  line-height: 32px;
+  color: var(--el-text-color-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 主指标（余额）：数字更大；负数用危险色（真实状态） */
+.stat-card.primary .stat-title {
+  color: var(--el-text-color-regular);
+  font-weight: 600;
+}
+.stat-card.primary .stat-value {
+  font-size: 32px;
+  line-height: 40px;
+}
+.stat-value.negative {
+  color: var(--el-color-danger);
+}
+.stat-skeleton {
+  display: flex;
+  align-items: center;
+  margin-top: 8px;
+  height: 32px;
+}
+.stat-card.primary .stat-skeleton {
+  height: 40px;
+}
+.stat-action {
+  margin-top: 8px;
   line-height: 32px;
 }
 /* 最后一行（保存按钮）去掉底部间距，避免和卡片 24px 内边距叠加 */
@@ -205,6 +289,7 @@ async function save() {
 }
 .todo {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   line-height: 32px;

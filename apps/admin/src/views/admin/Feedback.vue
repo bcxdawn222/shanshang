@@ -25,8 +25,12 @@
       </div>
     </div>
 
-    <el-table v-loading="loading" :data="items" border stripe :empty-text="emptyText('暂无留言')">
-      <el-table-column label="时间" width="150">
+    <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
+    <el-table v-else v-loading="loading" :data="items" border stripe>
+      <template #empty>
+        <el-empty :image-size="80" :description="emptyText('暂无留言')" />
+      </template>
+      <el-table-column label="时间" width="150" align="center" class-name="num">
         <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
       </el-table-column>
       <el-table-column label="商家" min-width="130" show-overflow-tooltip>
@@ -38,7 +42,7 @@
       <el-table-column label="回复" min-width="200">
         <template #default="{ row }">
           <div v-if="row.reply" class="text">{{ row.reply }}</div>
-          <span v-else class="muted">—</span>
+          <span v-else class="muted">-</span>
         </template>
       </el-table-column>
       <el-table-column label="状态" width="90" align="center">
@@ -53,6 +57,7 @@
       </el-table-column>
     </el-table>
     <el-pagination
+      v-if="!loadError"
       v-model:current-page="filter.page"
       v-model:page-size="filter.pageSize"
       class="pager"
@@ -81,6 +86,7 @@ import { Search } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import { onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from 'vue';
 import { api } from '../../api.js';
+import LoadError from '../../components/LoadError.vue';
 import { useListQuery } from '../../composables/useListQuery.js';
 import { FEEDBACK_STATUS_TAG, FEEDBACK_STATUS_TEXT, fmtTime } from '../../store.js';
 
@@ -89,6 +95,8 @@ const items = ref([]);
 const total = ref(0);
 const pending = ref(0);
 const loading = ref(false);
+// 列表加载失败的原因；非空时表格位置显示 LoadError
+const loadError = ref('');
 const filter = reactive({ status: '', merchantId: '', page: 1, pageSize: 20 });
 // 列表是服务端分页：关键字（品牌、用户名、留言、回复）和 status 都由服务端筛选；
 // useListQuery 只负责与 URL 同步（关键字在 query.q），须在首次 load 前恢复；表格直接用服务端返回的 items
@@ -112,8 +120,9 @@ async function load() {
     items.value = res.items;
     total.value = res.total;
     pending.value = res.pending;
+    loadError.value = '';
   } catch (e) {
-    ElMessage.error(e.message);
+    loadError.value = e.message || '加载失败';
   } finally {
     loading.value = false;
   }
@@ -158,13 +167,22 @@ onMounted(async () => {
 .filters {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 12px;
 }
 .head-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+}
+/* 间距统一交给 gap，去掉 Element Plus 相邻按钮的默认左外边距 */
+.head-actions .el-button + .el-button {
+  margin-left: 0;
+}
+/* 时间列等宽数字 */
+:deep(.num) {
+  font-variant-numeric: tabular-nums;
 }
 .search {
   width: 240px;

@@ -48,8 +48,8 @@ const bgStyle = computed(() =>
 }
 /* 居中毛玻璃卡片：玻璃面 / 阴影由 GlassCard 负责，这里只定尺寸和圆角 */
 .card {
-  --glass-card-padding: 36px 34px 26px;
-  --glass-card-radius: 28px;
+  --glass-card-padding: 32px 32px 24px;
+  --glass-card-radius: 20px;
   position: relative; /* 盖在 fixed 星空画布上面 */
   width: 100%;
   max-width: 440px;
@@ -67,12 +67,12 @@ const bgStyle = computed(() =>
   margin-bottom: 8px;
 }
 .card :deep(.el-form-item) {
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 /* 主按钮：更高更圆，和输入框拉开层级 */
 .card :deep(.el-button--primary) {
   height: 46px;
-  margin-top: 6px;
+  margin-top: 8px;
   border-radius: 10px;
   font-size: 15px;
   font-weight: 600;
@@ -83,7 +83,7 @@ const bgStyle = computed(() =>
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 26px;
+  margin-bottom: 24px;
 }
 h1 {
   margin: 0;
@@ -122,6 +122,8 @@ h1 {
     0 2px 8px rgba(0, 0, 0, 0.4);
 
   /* 按钮底用 #0071e3（白字 ~4.8:1；#0a84ff 只有 ~3.7:1）；链接 / 输入框聚焦另用浅蓝 #6cb4ff */
+  /* 星空深色底上为保证对比度 4.5:1 用的主色浅色派生，不是第二强调色 */
+  --auth-link: #6cb4ff;
   --el-color-primary: #0071e3;
   --el-color-primary-rgb: 0, 113, 227;
   --el-color-primary-light-3: #0077ed;
@@ -160,17 +162,17 @@ h1 {
 }
 /* 玻璃上不放主色链接（Fluent 的建议）：用浅蓝 + 下划线 */
 .auth--stars .card :deep(a) {
-  color: #6cb4ff;
+  color: var(--auth-link);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
 .auth--stars .card :deep(.el-input__wrapper.is-focus) {
   box-shadow:
-    0 0 0 1px #6cb4ff inset,
-    0 0 0 3px rgba(108, 180, 255, 0.3);
+    0 0 0 1px var(--auth-link) inset,
+    0 0 0 3px color-mix(in srgb, var(--auth-link) 30%, transparent);
 }
 .auth--stars .card :deep(.el-button:focus-visible) {
-  outline: 2px solid #6cb4ff;
+  outline: 2px solid var(--auth-link);
   outline-offset: 2px;
 }
 /* 降级：不支持毛玻璃 / 降低透明度 / 增强对比度 / 强制颜色 */

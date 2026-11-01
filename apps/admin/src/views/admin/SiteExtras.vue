@@ -1,5 +1,8 @@
 <template>
   <el-card v-loading="loading" shadow="never">
+    <!-- 加载失败不渲染表单，防止把空值保存出去 -->
+    <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
+    <template v-else>
     <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" @submit.prevent="save">
       <el-row :gutter="24">
         <el-col :xs="24" :md="12" :lg="8">
@@ -52,6 +55,7 @@
         </el-col>
       </el-row>
     </el-form>
+    </template>
   </el-card>
 </template>
 
@@ -59,6 +63,7 @@
 import { ElMessage } from 'element-plus';
 import { onMounted, reactive, ref } from 'vue';
 import { api, apiUpload, mediaUrl } from '../../api.js';
+import LoadError from '../../components/LoadError.vue';
 import { useDirtyGuard } from '../../composables/useDirtyGuard.js';
 
 const QRS = [
@@ -87,17 +92,23 @@ function apply(data) {
   form.contactAddress = data.contactAddress;
 }
 
-onMounted(async () => {
+// 最近一次加载失败的原因；非空时显示 LoadError 代替表单
+const loadError = ref('');
+
+async function load() {
   loading.value = true;
   try {
     apply(await api('admin/site-extras'));
     markClean();
+    loadError.value = '';
   } catch (e) {
-    ElMessage.error(e.message);
+    loadError.value = e.message || '加载失败';
   } finally {
     loading.value = false;
   }
-});
+}
+
+onMounted(load);
 
 async function save() {
   if (!(await formRef.value.validate().catch(() => false))) return;

@@ -1,38 +1,45 @@
 <template>
   <div>
-    <div class="filters">
-      <el-select v-model="filter.action" clearable filterable placeholder="全部操作" aria-label="按操作筛选" class="action-select" @change="load()">
-        <el-option v-for="(text, key) in ACTION_TEXT" :key="key" :label="text" :value="key" />
-      </el-select>
-      <el-date-picker
-        v-model="filter.range"
-        type="daterange"
-        range-separator="至"
-        start-placeholder="开始日期"
-        end-placeholder="结束日期"
-        aria-label="按日期范围筛选"
-        @change="load()"
-      />
-      <el-button :loading="exporting" @click="onExport">导出</el-button>
+    <div class="page-head">
+      <div class="filters">
+        <el-select v-model="filter.action" clearable filterable placeholder="全部操作" aria-label="按操作筛选" class="action-select" @change="load()">
+          <el-option v-for="(text, key) in ACTION_TEXT" :key="key" :label="text" :value="key" />
+        </el-select>
+        <el-date-picker
+          v-model="filter.range"
+          type="daterange"
+          range-separator="至"
+          start-placeholder="开始日期"
+          end-placeholder="结束日期"
+          aria-label="按日期范围筛选"
+          @change="load()"
+        />
+      </div>
+      <div class="head-actions">
+        <el-button :loading="exporting" @click="onExport">导出</el-button>
+      </div>
     </div>
     <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load()" />
-    <el-table v-else v-loading="loading" :data="items" border stripe empty-text="暂无日志">
-      <el-table-column label="时间" width="150">
+    <el-table v-else v-loading="loading" :data="items" border stripe>
+      <template #empty>
+        <el-empty :image-size="80" :description="filter.action || filter.range ? '没有符合筛选条件的日志' : '暂无日志'" />
+      </template>
+      <el-table-column label="时间" width="150" align="center" class-name="num">
         <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
       </el-table-column>
       <el-table-column label="操作人" width="110">
-        <template #default="{ row }">{{ row.actor || '—' }}</template>
+        <template #default="{ row }">{{ row.actor || '-' }}</template>
       </el-table-column>
       <el-table-column label="操作" width="130">
         <template #default="{ row }">{{ ACTION_TEXT[row.action] || row.action }}</template>
       </el-table-column>
       <el-table-column label="对象" width="110">
-        <template #default="{ row }">{{ row.targetType ? `${row.targetType} #${row.targetId}` : '—' }}</template>
+        <template #default="{ row }">{{ row.targetType ? `${row.targetType} #${row.targetId}` : '-' }}</template>
       </el-table-column>
       <el-table-column label="详情" min-width="220" show-overflow-tooltip>
         <template #default="{ row }">{{ row.detail ? JSON.stringify(row.detail) : '' }}</template>
       </el-table-column>
-      <el-table-column prop="ip" label="IP" width="130" />
+      <el-table-column prop="ip" label="IP" width="130" class-name="num" />
     </el-table>
     <div v-if="!loadError" class="more">
       <el-button v-if="hasMore" :loading="loading" @click="load(true)">加载更多</el-button>
@@ -140,14 +147,25 @@ onMounted(() => load());
 </script>
 
 <style scoped>
-.filters {
+.filters,
+.head-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
+  align-items: center;
+  gap: 12px;
 }
 .action-select {
   width: 200px;
+}
+/* 时间、IP 列等宽数字，便于纵向比对 */
+:deep(.num) {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 768px) {
+  .filters,
+  .action-select {
+    width: 100%;
+  }
 }
 .more {
   margin-top: 16px;

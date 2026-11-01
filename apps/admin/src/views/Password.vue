@@ -10,6 +10,7 @@
         <el-col :xs="24" :md="12" :lg="8">
           <el-form-item :label="`新${word}`" prop="newPassword">
             <el-input v-model="form.newPassword" type="password" show-password autocomplete="new-password" />
+            <div class="muted field-help">{{ minLen }}~64 位</div>
           </el-form-item>
         </el-col>
         <el-col :xs="24" :md="12" :lg="8">
@@ -74,5 +75,10 @@ async function submit() {
 /* 最后一行（保存按钮）去掉底部间距，避免和卡片 24px 内边距叠加 */
 .form-actions {
   margin-bottom: 0;
+}
+/* 输入框下方的说明文字，独占一行 */
+.field-help {
+  width: 100%;
+  margin-top: 4px;
 }
 </style>

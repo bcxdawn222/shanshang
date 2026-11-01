@@ -19,7 +19,10 @@
     <p class="muted tip">停用后商家上传时不能再选，已上架服饰不受影响。标签不能删除，避免已有服饰丢失分类。</p>
 
     <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
-    <el-table v-else v-loading="loading" :data="filtered" border stripe :empty-text="emptyText('暂无数据')">
+    <el-table v-else v-loading="loading" :data="filtered" border stripe>
+      <template #empty>
+        <el-empty :image-size="80" :description="emptyText(`暂无${KINDS[kind]}，点右上角新增`)" />
+      </template>
       <el-table-column prop="name" label="名称" min-width="160" />
       <el-table-column label="启用" width="100" align="center">
         <template #default="{ row }">
@@ -135,7 +138,11 @@ onMounted(load);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+}
+/* 间距统一交给 gap，去掉 Element Plus 相邻按钮的默认左外边距 */
+.head-actions .el-button + .el-button {
+  margin-left: 0;
 }
 .search {
   width: 240px;

@@ -25,22 +25,25 @@
     <div class="batch-bar">
       <span class="muted">已选 {{ selected.length }} 条</span>
       <el-button type="success" plain :disabled="batchDisabled" :loading="batchAction === 'approve'" @click="batch('approve')">批量通过</el-button>
-      <el-button type="danger" plain :disabled="batchDisabled" :loading="batchAction === 'reject'" @click="batch('reject')">批量驳回</el-button>
-      <el-button type="warning" plain :disabled="batchDisabled" :loading="batchAction === 'disable'" @click="batch('disable')">批量停用</el-button>
       <el-button type="primary" plain :disabled="batchDisabled" :loading="batchAction === 'enable'" @click="batch('enable')">批量启用</el-button>
+      <el-button type="danger" plain :disabled="batchDisabled" :loading="batchAction === 'disable'" @click="batch('disable')">批量停用</el-button>
+      <el-button type="danger" plain :disabled="batchDisabled" :loading="batchAction === 'reject'" @click="batch('reject')">批量驳回</el-button>
     </div>
 
     <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
-    <el-table v-else ref="tableRef" v-loading="loading" :data="filtered" border stripe :empty-text="emptyText('暂无商家')" @selection-change="(rows) => (selected = rows)">
+    <el-table v-else ref="tableRef" v-loading="loading" :data="filtered" border stripe @selection-change="(rows) => (selected = rows)">
+      <template #empty>
+        <el-empty :image-size="80" :description="emptyText('暂无商家')" />
+      </template>
       <el-table-column type="selection" width="44" />
       <el-table-column prop="username" label="用户名" min-width="110" />
       <el-table-column label="品牌" min-width="130">
         <template #default="{ row }">{{ row.merchant.brandName }}</template>
       </el-table-column>
       <el-table-column label="联系方式" min-width="120">
-        <template #default="{ row }">{{ row.merchant.contact || '—' }}</template>
+        <template #default="{ row }">{{ row.merchant.contact || '-' }}</template>
       </el-table-column>
-      <el-table-column prop="merchant.slotQuota" label="格位" width="80" align="center" sortable>
+      <el-table-column prop="merchant.slotQuota" label="格位" width="80" align="right" class-name="num" sortable>
         <template #default="{ row }">{{ row.merchant.slotQuota }}</template>
       </el-table-column>
       <el-table-column label="状态" width="90" align="center">
@@ -49,9 +52,9 @@
         </template>
       </el-table-column>
       <el-table-column label="审核备注" min-width="140" show-overflow-tooltip>
-        <template #default="{ row }">{{ row.merchant.reviewNote || '—' }}</template>
+        <template #default="{ row }">{{ row.merchant.reviewNote || '-' }}</template>
       </el-table-column>
-      <el-table-column prop="createdAt" label="注册时间" width="160" sortable>
+      <el-table-column prop="createdAt" label="注册时间" width="160" align="center" class-name="num" sortable>
         <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
       </el-table-column>
       <el-table-column label="操作" width="340" fixed="right">
@@ -60,13 +63,14 @@
           <template v-if="row.status === 'pending' || row.status === 'rejected'">
             <el-button link type="success" :loading="isBusy(row, 'approve')" :disabled="busyId === row.id" @click="approve(row)">通过</el-button>
           </template>
-          <el-button v-if="row.status === 'pending'" link type="danger" :loading="isBusy(row, 'reject')" :disabled="busyId === row.id" @click="reject(row)">驳回</el-button>
-          <el-button v-if="row.status !== 'disabled'" link type="warning" :loading="isBusy(row, 'disable')" :disabled="busyId === row.id" @click="disable(row)">停用</el-button>
-          <el-button v-else link type="primary" :loading="isBusy(row, 'enable')" :disabled="busyId === row.id" @click="enable(row)">启用</el-button>
+          <el-button v-if="row.status === 'disabled'" link type="primary" :loading="isBusy(row, 'enable')" :disabled="busyId === row.id" @click="enable(row)">启用</el-button>
           <el-button v-if="row.status === 'approved'" link type="primary" :loading="isBusy(row, 'addSlots')" :disabled="busyId === row.id" @click="addSlots(row)">加 5 格</el-button>
           <el-button link :loading="isBusy(row, 'resetPassword')" :disabled="busyId === row.id" @click="resetPassword(row)">重置密码</el-button>
           <!-- ACC-07：跳到数据统计并按该商家筛选 -->
           <el-button link type="primary" @click="viewStats(row)">数据</el-button>
+          <!-- 破坏性操作统一放最后、红色 -->
+          <el-button v-if="row.status !== 'disabled'" link type="danger" :loading="isBusy(row, 'disable')" :disabled="busyId === row.id" @click="disable(row)">停用</el-button>
+          <el-button v-if="row.status === 'pending'" link type="danger" :loading="isBusy(row, 'reject')" :disabled="busyId === row.id" @click="reject(row)">驳回</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -257,7 +261,7 @@ onMounted(load);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
 }
 .search {
   width: 240px;
@@ -266,8 +270,17 @@ onMounted(load);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   margin-bottom: 12px;
+}
+/* 间距统一交给 gap，去掉 Element Plus 相邻按钮的默认左外边距 */
+.head-actions .el-button + .el-button,
+.batch-bar .el-button + .el-button {
+  margin-left: 0;
+}
+/* 数字、时间列等宽数字，便于纵向比对 */
+:deep(.num) {
+  font-variant-numeric: tabular-nums;
 }
 @media (max-width: 768px) {
   .head-actions,

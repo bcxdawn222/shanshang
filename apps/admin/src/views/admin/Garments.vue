@@ -24,13 +24,16 @@
     <div class="batch-bar">
       <span class="muted">已选 {{ selected.length }} 条</span>
       <el-button type="success" plain :disabled="batchDisabled" :loading="batchAction === 'approve'" @click="batch('approve')">批量通过</el-button>
-      <el-button type="danger" plain :disabled="batchDisabled" :loading="batchAction === 'reject'" @click="batch('reject')">批量驳回</el-button>
       <el-button type="warning" plain :disabled="batchDisabled" :loading="batchAction === 'offline'" @click="batch('offline')">批量下架</el-button>
+      <el-button type="danger" plain :disabled="batchDisabled" :loading="batchAction === 'reject'" @click="batch('reject')">批量驳回</el-button>
     </div>
     <p class="muted intro">审核期内无人处理，到时间自动上架；可以提前通过或驳回。</p>
 
     <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
-    <el-table v-else v-loading="loading" :data="filtered" border stripe :empty-text="emptyText('暂无服饰')" @selection-change="(rows) => (selected = rows)">
+    <el-table v-else v-loading="loading" :data="filtered" border stripe @selection-change="(rows) => (selected = rows)">
+      <template #empty>
+        <el-empty :image-size="80" :description="emptyText('暂无服饰')" />
+      </template>
       <el-table-column type="selection" width="44" />
       <el-table-column label="图片" width="96">
         <template #default="{ row }">
@@ -58,7 +61,7 @@
           <el-tag :type="TAG[row.status]">{{ statusText(row) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="availableAt" label="上架时间" width="160" sortable>
+      <el-table-column prop="availableAt" label="上架时间" width="160" align="center" class-name="num" sortable>
         <template #default="{ row }">{{ fmtTime(row.availableAt) }}</template>
       </el-table-column>
       <el-table-column label="试穿图" width="90" align="center">
@@ -69,7 +72,7 @@
         </template>
       </el-table-column>
       <el-table-column label="备注" min-width="120" show-overflow-tooltip>
-        <template #default="{ row }">{{ row.reviewNote || '—' }}</template>
+        <template #default="{ row }">{{ row.reviewNote || '-' }}</template>
       </el-table-column>
       <el-table-column label="操作" width="170" fixed="right">
         <template #default="{ row }">
@@ -77,8 +80,9 @@
           <el-button v-if="canApprove(row)" link type="success" :loading="isBusy(row, 'approve')" :disabled="busyId === row.id" @click="approve(row)">
             {{ row.status === 'reviewing' ? '提前通过' : '恢复上架' }}
           </el-button>
-          <el-button v-if="row.status === 'reviewing' || row.status === 'ready'" link type="danger" :loading="isBusy(row, 'reject')" :disabled="busyId === row.id" @click="reject(row)">驳回</el-button>
           <el-button v-if="row.status === 'reviewing' || row.status === 'ready'" link type="warning" :loading="isBusy(row, 'offline')" :disabled="busyId === row.id" @click="offline(row)">下架</el-button>
+          <!-- 破坏性操作统一放最后、红色 -->
+          <el-button v-if="row.status === 'reviewing' || row.status === 'ready'" link type="danger" :loading="isBusy(row, 'reject')" :disabled="busyId === row.id" @click="reject(row)">驳回</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -243,7 +247,7 @@ onMounted(load);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
 }
 .search {
   width: 240px;
@@ -252,8 +256,17 @@ onMounted(load);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   margin-bottom: 12px;
+}
+/* 间距统一交给 gap，去掉 Element Plus 相邻按钮的默认左外边距 */
+.head-actions .el-button + .el-button,
+.batch-bar .el-button + .el-button {
+  margin-left: 0;
+}
+/* 数字、时间列等宽数字，便于纵向比对 */
+:deep(.num) {
+  font-variant-numeric: tabular-nums;
 }
 @media (max-width: 768px) {
   .head-actions,

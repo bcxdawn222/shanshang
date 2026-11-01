@@ -164,7 +164,8 @@
     <el-dialog v-model="dialog.visible" :title="dialog.index < 0 ? `新增${GROUPS[dialog.group]}` : `编辑${GROUPS[dialog.group]}`" width="620px">
       <el-form label-width="80px">
         <el-form-item label="标识">
-          <el-input v-model.trim="dialog.form.key" maxlength="32" placeholder="小写字母开头，字母数字下划线，如 date" />
+          <el-input v-model.trim="dialog.form.key" maxlength="32" placeholder="如 date" />
+          <div class="muted field-help">小写字母开头，只含小写字母、数字、下划线，32 位以内</div>
         </el-form-item>
         <el-form-item label="名称">
           <el-input v-model.trim="dialog.form.label" :maxlength="LABEL_MAX" placeholder="如：约会局" />
@@ -508,6 +509,11 @@ onMounted(load);
 .group h3 {
   margin: 0;
   font-size: 15px;
+}
+/* 输入框下方的说明文字，独占一行 */
+.field-help {
+  width: 100%;
+  margin-top: 4px;
 }
 .weights {
   display: flex;

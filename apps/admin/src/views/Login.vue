@@ -69,7 +69,7 @@ async function submit() {
   color: var(--el-text-color-secondary);
 }
 .links {
-  margin-top: 10px;
+  margin-top: 8px;
   text-align: center;
   font-size: 13px;
   color: var(--el-text-color-secondary);

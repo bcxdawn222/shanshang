@@ -1,11 +1,12 @@
 <template>
   <div class="dashboard">
-    <!-- 指标卡：宽屏一行四块，窄屏一块一行；各自独立加载，失败只影响本卡 -->
-    <el-row :gutter="16">
-      <el-col v-for="c in cards" :key="c.key" :xs="24" :sm="12" :lg="6">
+    <!-- 指标卡：宽屏一行四块（首块“待审核商家”为主指标，略宽），窄屏一块一行；各自独立加载，失败只影响本卡 -->
+    <el-row :gutter="16" class="stat-row">
+      <el-col v-for="c in cards" :key="c.key" :xs="24" :sm="12" :lg="c.primary ? 9 : 5">
         <el-card
           shadow="never"
           class="card stat-card"
+          :class="{ primary: c.primary }"
           role="link"
           tabindex="0"
           :aria-label="`${c.title}，查看详情`"
@@ -13,9 +14,11 @@
           @keydown.enter="router.push(c.to)"
         >
           <div class="stat-title">{{ c.title }}</div>
-          <div v-if="c.state.loading && !c.state.loaded" class="stat-value">
-            <el-skeleton :rows="0" animated style="width: 80px" />
-          </div>
+          <el-skeleton v-if="c.state.loading && !c.state.loaded" animated class="stat-skeleton">
+            <template #template>
+              <el-skeleton-item variant="text" style="width: 72px; height: 24px" />
+            </template>
+          </el-skeleton>
           <div v-else-if="c.state.error" class="stat-error" @click.stop @keydown.enter.stop>
             <span class="muted">{{ c.state.error }}</span>
             <el-button link type="primary" :loading="c.state.loading" @click="c.load">重试</el-button>
@@ -37,8 +40,18 @@
             </div>
           </template>
           <LoadError v-if="merchants.error" :message="merchants.error" :loading="merchants.loading" @retry="loadMerchants" />
+          <el-skeleton v-else-if="!merchants.loaded" animated :count="3" class="todo-skeleton">
+            <template #template>
+              <div class="todo-item">
+                <div class="todo-main">
+                  <el-skeleton-item variant="text" style="width: 40%" />
+                  <el-skeleton-item variant="text" style="width: 64%; margin-top: 8px" />
+                </div>
+              </div>
+            </template>
+          </el-skeleton>
           <div v-else v-loading="merchants.loading">
-            <el-empty v-if="merchants.loaded && !merchants.items.length" description="暂无待审核商家" :image-size="64" />
+            <el-empty v-if="!merchants.items.length" description="暂无待审核商家，新注册的商家会出现在这里" :image-size="64" />
             <ul v-else class="todo-list">
               <li v-for="m in merchants.items.slice(0, TODO_LIMIT)" :key="m.id" class="todo-item">
                 <div class="todo-main">
@@ -60,8 +73,21 @@
             </div>
           </template>
           <LoadError v-if="garments.error" :message="garments.error" :loading="garments.loading" @retry="loadGarments" />
+          <el-skeleton v-else-if="!garments.loaded" animated :count="3" class="todo-skeleton">
+            <template #template>
+              <div class="todo-item">
+                <el-skeleton-item variant="image" class="thumb" />
+                <div class="todo-main">
+                  <el-skeleton-item variant="text" style="width: 40%" />
+                  <el-skeleton-item variant="text" style="width: 64%; margin-top: 8px" />
+                </div>
+              </div>
+            </template>
+          </el-skeleton>
           <div v-else v-loading="garments.loading">
-            <el-empty v-if="garments.loaded && !garments.items.length" description="暂无审核期服饰" :image-size="64" />
+            <el-empty v-if="!garments.items.length" description="暂无审核期服饰" :image-size="64">
+              <el-button @click="router.push('/admin/garments')">查看全部服饰</el-button>
+            </el-empty>
             <ul v-else class="todo-list">
               <li v-for="g in garments.items.slice(0, TODO_LIMIT)" :key="g.id" class="todo-item">
                 <el-image :src="mediaUrl(g.imagePath)" fit="cover" loading="lazy" class="thumb" :alt="g.title" />
@@ -132,6 +158,7 @@ const cards = [
   {
     key: 'merchants',
     title: '待审核商家',
+    primary: true,
     state: merchants,
     load: loadMerchants,
     value: () => merchants.items.length,
@@ -175,7 +202,13 @@ onMounted(() => {
 .card {
   margin-bottom: 16px;
 }
+/* 同一行指标卡等高（主指标数字更大） */
+.stat-row > .el-col {
+  display: flex;
+}
 .stat-card {
+  flex: 1;
+  min-width: 0;
   cursor: pointer;
   transition: transform 0.15s ease;
 }
@@ -189,6 +222,7 @@ onMounted(() => {
 .stat-title {
   color: var(--el-text-color-secondary);
   font-size: 13px;
+  line-height: 20px;
 }
 .stat-value {
   margin-top: 8px;
@@ -196,6 +230,32 @@ onMounted(() => {
   font-weight: 600;
   line-height: 32px;
   min-height: 32px;
+  color: var(--el-text-color-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 主指标：数字更大，用主色标示（不加渐变/光晕） */
+.stat-card.primary .stat-value {
+  font-size: 32px;
+  line-height: 40px;
+  min-height: 40px;
+  color: var(--el-color-primary);
+}
+.stat-card.primary .stat-title {
+  color: var(--el-text-color-regular);
+  font-weight: 600;
+}
+.stat-skeleton {
+  display: flex;
+  align-items: center;
+  margin-top: 8px;
+  height: 32px;
+}
+.stat-card.primary .stat-skeleton {
+  height: 40px;
+}
+.todo-skeleton .todo-item:last-child {
+  border-bottom: none;
 }
 .stat-error {
   display: flex;

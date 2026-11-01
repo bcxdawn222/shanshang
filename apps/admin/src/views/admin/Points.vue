@@ -27,12 +27,12 @@
               <el-tag :type="STATUS_TAG[row.status]">{{ STATUS_TEXT[row.status] || row.status }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column prop="balance" label="余额（积分）" width="130" align="right" sortable>
+          <el-table-column prop="balance" label="余额（积分）" width="130" align="right" class-name="num" sortable>
             <template #default="{ row }">
               <span :class="{ danger: row.balance < 0 }">{{ fmtPoints(row.balance) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="累计试穿时长" width="130" align="center">
+          <el-table-column label="累计试穿时长" width="130" align="center" class-name="num">
             <template #default="{ row }">{{ fmtDuration(row.usageMs) }}</template>
           </el-table-column>
           <el-table-column label="设备展示" width="100" align="center">
@@ -67,8 +67,9 @@
             <el-button :loading="lExporting" @click="exportLedger">导出</el-button>
           </div>
         </div>
-        <el-table v-loading="lLoading" :data="ledger" border stripe empty-text="暂无流水">
-          <el-table-column label="时间" width="150">
+        <LoadError v-if="lError" :message="lError" :loading="lLoading" @retry="loadLedger" />
+        <el-table v-else v-loading="lLoading" :data="ledger" border stripe empty-text="暂无流水">
+          <el-table-column label="时间" width="150" class-name="num">
             <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
           </el-table-column>
           <el-table-column prop="brandName" label="商家" min-width="120" />
@@ -77,12 +78,12 @@
               <el-tag :type="LEDGER_TYPE_TAG[row.type]" size="small">{{ LEDGER_TYPE_TEXT[row.type] || row.type }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="变动" width="110" align="right">
+          <el-table-column label="变动" width="110" align="right" class-name="num">
             <template #default="{ row }">
               <span :class="row.amount < 0 ? 'danger' : 'success'">{{ fmtPoints(row.amount, true) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="变动后余额" width="110" align="right">
+          <el-table-column label="变动后余额" width="110" align="right" class-name="num">
             <template #default="{ row }">{{ fmtPoints(row.balanceAfter) }}</template>
           </el-table-column>
           <el-table-column label="服饰 / 设备" min-width="160" show-overflow-tooltip>
@@ -91,17 +92,18 @@
                 {{ row.garmentTitle || `服饰 #${row.garmentId}` }}
                 <span v-if="row.deviceId" class="muted">· 设备 #{{ row.deviceId }}</span>
               </template>
-              <template v-else>—</template>
+              <template v-else>-</template>
             </template>
           </el-table-column>
-          <el-table-column label="时长" width="90" align="center">
-            <template #default="{ row }">{{ row.durationMs ? fmtDuration(row.durationMs) : '—' }}</template>
+          <el-table-column label="时长" width="90" align="center" class-name="num">
+            <template #default="{ row }">{{ row.durationMs ? fmtDuration(row.durationMs) : '-' }}</template>
           </el-table-column>
           <el-table-column label="备注" min-width="160" show-overflow-tooltip>
-            <template #default="{ row }">{{ row.note || '—' }}</template>
+            <template #default="{ row }">{{ row.note || '-' }}</template>
           </el-table-column>
         </el-table>
         <el-pagination
+          v-if="!lError"
           v-model:current-page="filter.page"
           v-model:page-size="filter.pageSize"
           class="pager"
@@ -117,6 +119,9 @@
       <!-- 积分配置 -->
       <el-tab-pane label="积分配置" name="config">
         <el-card shadow="never">
+          <!-- 配置加载失败时不渲染表单，避免把默认值当成服务端配置保存 -->
+          <LoadError v-if="cError" :message="cError" :loading="cLoading" @retry="loadConfig" />
+          <template v-else>
           <el-form ref="cfgRef" v-loading="cLoading" :model="cfg" :rules="cfgRules" label-width="130px" @submit.prevent="saveConfig">
             <el-row :gutter="24">
               <el-col :xs="24" :lg="12">
@@ -183,6 +188,7 @@
               </div>
             </el-form-item>
           </el-form>
+          </template>
         </el-card>
       </el-tab-pane>
     </el-tabs>
@@ -235,13 +241,13 @@
         <el-table-column label="商家" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">{{ row.brandName || `商家 #${row.merchantId}` }}</template>
         </el-table-column>
-        <el-table-column label="余额快照" width="110" align="right">
+        <el-table-column label="余额快照" width="110" align="right" class-name="num">
           <template #default="{ row }">{{ fmtPoints(row.balanceMilli / 1000) }}</template>
         </el-table-column>
-        <el-table-column label="流水之和" width="110" align="right">
+        <el-table-column label="流水之和" width="110" align="right" class-name="num">
           <template #default="{ row }">{{ fmtPoints(row.ledgerSumMilli / 1000) }}</template>
         </el-table-column>
-        <el-table-column label="差异（毫积分）" width="120" align="right">
+        <el-table-column label="差异（毫积分）" width="120" align="right" class-name="num">
           <template #default="{ row }">
             <span :class="{ danger: row.diffMilli !== 0 }">{{ row.diffMilli }}</span>
           </template>
@@ -367,6 +373,8 @@ async function submitAdjust() {
 const ledger = ref([]);
 const ledgerTotal = ref(0);
 const lLoading = ref(false);
+// 流水加载失败的原因；非空时表格位置显示 LoadError
+const lError = ref('');
 const filter = reactive({ merchantId: '', type: '', page: 1, pageSize: 20 });
 
 async function loadLedger() {
@@ -375,8 +383,9 @@ async function loadLedger() {
     const res = await api('admin/points/ledger', { query: { ...filter } });
     ledger.value = res.items;
     ledgerTotal.value = res.total;
+    lError.value = '';
   } catch (e) {
-    ElMessage.error(e.message);
+    lError.value = e.message || '加载失败';
   } finally {
     lLoading.value = false;
   }
@@ -413,6 +422,8 @@ const cfgRef = ref();
 const config = ref({ pointsPerMinute: 1, hideThreshold: 5, xmaxRatio: '', rechargeContact: '', rechargeQrUrl: '', tryonMaxMinutes: 5, idleMinutes: 4 });
 const cfg = reactive({ pointsPerMinute: 1, hideThreshold: 5, xmaxRatio: '', rechargeContact: '', tryonMaxMinutes: 5, idleMinutes: 4 });
 const cLoading = ref(false);
+// 配置加载失败的原因；非空时不渲染表单，改为显示 LoadError
+const cError = ref('');
 const cSaving = ref(false);
 const cfgRules = {
   pointsPerMinute: [{ required: true, message: '请填写每分钟扣费', trigger: 'blur' }],
@@ -434,8 +445,9 @@ async function loadConfig() {
   cLoading.value = true;
   try {
     fillConfig(await api('admin/points/config'));
+    cError.value = '';
   } catch (e) {
-    ElMessage.error(e.message);
+    cError.value = e.message || '加载失败';
   } finally {
     cLoading.value = false;
   }
@@ -522,6 +534,10 @@ onMounted(() => {
 }
 .success {
   color: var(--el-color-success);
+}
+/* 余额、变动、时长、时间列等宽数字，便于纵向比对 */
+:deep(.num) {
+  font-variant-numeric: tabular-nums;
 }
 /* 对账不一致的行标红；el-table 行在子组件内，需穿透 scoped */
 :deep(.el-table .recon-bad > td.el-table__cell) {

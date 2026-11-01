@@ -57,8 +57,10 @@
               aria-label="切换黑 / 白主题"
               @change="(v) => setMerchantTheme(v ? 'dark' : 'light')"
             />
-            <span>{{ store.account?.nickname || store.account?.username }}</span>
-            <el-button link type="primary" @click="onLogout">退出</el-button>
+            <!-- 竖线把主题开关和账号 / 退出分开，避免误点 -->
+            <span v-if="!isAdmin" class="user-sep" aria-hidden="true"></span>
+            <span class="user-name">{{ store.account?.nickname || store.account?.username }}</span>
+            <el-button link type="primary" class="logout" @click="onLogout">退出</el-button>
           </div>
         </template>
       </GlassNavbar>
@@ -256,12 +258,15 @@ async function onLogout() {
   overflow-y: auto;
 }
 .aside-brand {
-  padding: 20px 18px 4px;
+  padding: 20px 16px 4px;
 }
+/* 56px = Brand 左内边距 16 + Logo 32 + 间距 8，角色名与平台名左对齐；下方细线把品牌区和菜单分开 */
 .role {
-  padding: 0 16px 10px 60px;
+  margin: 0 8px 8px;
+  padding: 0 6px 12px 48px;
   font-size: 12px;
   color: var(--el-text-color-secondary);
+  border-bottom: 1px solid var(--glass-hairline);
 }
 .menu {
   border-right: none;
@@ -270,9 +275,15 @@ async function onLogout() {
 .menu :deep(.el-sub-menu__title) {
   height: 40px;
   line-height: 40px;
-  margin: 2px 10px;
+  margin: 2px 8px;
   padding-left: 12px !important;
   border-radius: 10px;
+  font-weight: 500;
+}
+/* 当前页所在分组：标题加粗，一眼看出在哪一组 */
+.menu :deep(.el-sub-menu.is-active > .el-sub-menu__title) {
+  font-weight: 600;
+  color: var(--el-text-color-primary);
 }
 .menu :deep(.el-sub-menu .el-menu) {
   padding: 0;
@@ -280,7 +291,25 @@ async function onLogout() {
 .menu :deep(.el-sub-menu .el-menu-item) {
   height: 36px;
   line-height: 36px;
-  padding-left: 42px !important;
+  margin: 1px 8px;
+  padding-left: 32px !important;
+  border-radius: 10px;
+}
+/* 选中项：胶囊底色之外再加一条 3px 主色竖条，浅色玻璃上也够醒目 */
+.menu :deep(.el-menu-item) {
+  position: relative;
+}
+.menu :deep(.el-menu-item.is-active)::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 3px;
+  height: 16px;
+  /* 装饰线例外：3px 竖条不套用圆角刻度，2px 只为端头柔和 */
+  border-radius: 2px;
+  background: var(--el-color-primary);
+  transform: translateY(-50%);
 }
 /* 玻璃面 / 吸顶 / 高度由 GlassNavbar 负责；它是 el-main 的兄弟节点，可以带 backdrop-filter */
 .header {
@@ -302,8 +331,27 @@ async function onLogout() {
   display: flex;
   align-items: center;
   gap: 12px;
+  height: 40px;
   font-size: 14px;
+  line-height: 20px;
   color: var(--el-text-color-regular);
+}
+.user-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--el-border-color-light);
+}
+/* 昵称过长时截断，不把退出按钮挤出顶栏 */
+.user-name {
+  max-width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 退出按钮给足点击区域（link 按钮默认没有高度） */
+.logout {
+  height: 32px;
+  padding: 0 4px;
 }
 /* 面包屑字号沿用标题；分组名用次要色，当前页用主色 */
 .crumbs {
@@ -326,7 +374,7 @@ async function onLogout() {
   padding: 8px 12px;
   border-radius: 8px;
   background: var(--el-color-primary);
-  color: #fff;
+  color: var(--el-color-white);
   font-size: 14px;
   text-decoration: none;
   transform: translateY(-200%);
@@ -352,6 +400,12 @@ async function onLogout() {
   }
   :deep(.el-main) {
     padding: 12px;
+  }
+  .user {
+    gap: 8px;
+  }
+  .user-name {
+    max-width: 96px;
   }
 }
 </style>

@@ -30,7 +30,7 @@
             <b>{{ currentTitle }}</b>
             <span class="muted" style="margin-left: 12px">{{ rows.length }} / {{ MAX_ITEMS }} 条，按顺序循环播放</span>
           </div>
-          <div>
+          <div class="head-actions">
             <el-button :disabled="rows.length >= MAX_ITEMS" @click="openPicker">添加素材</el-button>
             <el-button type="primary" :loading="saving" :disabled="!dirty" @click="save">保存</el-button>
           </div>
@@ -55,8 +55,11 @@
       />
 
       <LoadError v-if="pLoadError" :message="pLoadError" :loading="pLoading" @retry="loadPlaylist" />
-      <el-table v-else :data="rows" border empty-text="列表为空，点“添加素材”">
-        <el-table-column label="#" width="56" align="center">
+      <el-table v-else :data="rows" border>
+        <template #empty>
+          <el-empty :image-size="80" description="列表为空，点“添加素材”" />
+        </template>
+        <el-table-column label="#" width="56" align="center" class-name="num">
           <template #default="{ $index }">{{ $index + 1 }}</template>
         </el-table-column>
         <el-table-column label="预览" width="130">
@@ -109,9 +112,11 @@
         :data="assets"
         border
         max-height="420"
-        empty-text="暂无素材，请先到“广告素材”上传"
         @selection-change="(s) => (picker.selected = s)"
       >
+        <template #empty>
+          <el-empty :image-size="80" description="暂无素材，请先到“广告素材”上传" />
+        </template>
         <el-table-column type="selection" width="48" />
         <el-table-column label="预览" width="120">
           <template #default="{ row }">
@@ -327,13 +332,27 @@ onMounted(async () => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 与菜单项文字左缘对齐（菜单项外边距 10px + 内边距 12px） */
+/* 与菜单项文字左缘对齐（菜单项外边距 8px + 内边距 12px） */
 .empty-dev {
-  padding: 12px 22px 16px;
+  padding: 12px 20px 16px;
 }
 .main {
   flex: 1;
   min-width: 0;
+}
+.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+/* 间距统一交给 gap，去掉 Element Plus 相邻按钮的默认左外边距 */
+.head-actions .el-button + .el-button {
+  margin-left: 0;
+}
+/* 序号列等宽数字 */
+:deep(.num) {
+  font-variant-numeric: tabular-nums;
 }
 .tip {
   margin-bottom: 16px;
@@ -342,7 +361,7 @@ onMounted(async () => {
   display: block;
   width: 96px;
   height: 54px;
-  border-radius: 6px;
+  border-radius: 8px;
   background: #000;
   object-fit: contain;
 }

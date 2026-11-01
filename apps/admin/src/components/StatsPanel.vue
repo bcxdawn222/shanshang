@@ -1,5 +1,5 @@
 <template>
-  <div>
+  <div class="stats-panel">
     <div class="page-head">
       <div class="filters">
         <el-date-picker
@@ -11,60 +11,95 @@
           end-placeholder="结束日期"
           :clearable="false"
           :disabled-date="disabledDate"
-          style="width: 260px"
+          class="f-range"
           @change="load"
         />
         <template v-if="admin">
-          <el-select v-model="filter.merchantId" placeholder="全部商家" clearable filterable style="width: 200px" @change="load">
+          <el-select v-model="filter.merchantId" placeholder="全部商家" clearable filterable class="f-merchant" @change="load">
             <el-option v-for="m in merchants" :key="m.merchantId" :label="`${m.brandName}（${m.username}）`" :value="m.merchantId" />
           </el-select>
-          <el-select v-model="filter.deviceId" placeholder="全部设备" clearable filterable style="width: 180px" @change="load">
+          <el-select v-model="filter.deviceId" placeholder="全部设备" clearable filterable class="f-device" @change="load">
             <el-option v-for="d in devices" :key="d.id" :label="d.name || d.code" :value="d.id" />
           </el-select>
         </template>
       </div>
-      <div>
-        <el-button @click="load">刷新</el-button>
+      <div class="actions">
+        <el-button :loading="loading && loaded" @click="load">刷新</el-button>
         <el-button type="primary" :loading="exporting" @click="onExport">导出 Excel</el-button>
       </div>
     </div>
 
-    <el-row v-loading="loading" :gutter="16" class="block">
-      <el-col v-for="c in CARDS" :key="c.key" :xs="12" :sm="8" :lg="4">
-        <el-card shadow="never" class="card">
+    <!-- 指标卡：点击切换下方趋势图的指标，当前指标高亮；首次加载显示骨架 -->
+    <el-row v-loading="loading && loaded" :gutter="16" class="block metrics">
+      <el-col v-for="c in CARDS" :key="c.key" :xs="24" :sm="8" :lg="4">
+        <el-card
+          shadow="never"
+          class="card stat-card"
+          :class="{ active: metric === c.key }"
+          role="button"
+          tabindex="0"
+          :aria-pressed="metric === c.key"
+          :aria-label="`${c.label}，查看按日趋势`"
+          @click="metric = c.key"
+          @keydown.enter.prevent="metric = c.key"
+          @keydown.space.prevent="metric = c.key"
+        >
           <div class="stat-title">{{ c.label }}</div>
-          <div class="stat-value">{{ c.duration ? fmtDuration(totals[c.key]) : totals[c.key] ?? 0 }}</div>
+          <el-skeleton v-if="!loaded" animated class="stat-skeleton">
+            <template #template>
+              <el-skeleton-item variant="text" style="width: 64%; height: 24px" />
+            </template>
+          </el-skeleton>
+          <div v-else class="stat-value">{{ c.duration ? fmtDuration(totals[c.key]) : totals[c.key] ?? 0 }}</div>
         </el-card>
       </el-col>
     </el-row>
 
     <el-card shadow="never" class="block">
       <template #header>
-        <div class="page-head" style="margin: 0">
+        <div class="chart-head">
           <span>按日趋势（北京时间）</span>
-          <el-radio-group v-model="metric" size="small">
+          <el-radio-group v-model="metric" size="small" class="metric-switch">
             <el-radio-button v-for="c in CARDS" :key="c.key" :value="c.key">{{ c.label }}</el-radio-button>
           </el-radio-group>
         </div>
       </template>
-      <StatsChart :data="chartData" :label="current.label" :integer="!current.duration" :format="current.duration ? fmtDuration : String" />
+      <el-skeleton v-if="!loaded" animated>
+        <template #template>
+          <el-skeleton-item variant="text" style="width: 160px; margin-bottom: 12px" />
+          <el-skeleton-item variant="rect" style="width: 100%; height: 220px" />
+        </template>
+      </el-skeleton>
+      <StatsChart
+        v-else
+        :data="chartData"
+        :label="current.label"
+        :integer="!current.duration"
+        :format="current.duration ? fmtDuration : String"
+        empty-text="所选日期范围内暂无数据，可调整日期或筛选条件"
+      />
     </el-card>
 
     <el-card v-if="admin" shadow="never" class="block">
       <template #header>按商家</template>
-      <el-table :data="data.byMerchant || []" border stripe empty-text="暂无数据">
+      <el-skeleton v-if="!loaded" :rows="4" animated />
+      <el-table v-else :data="data.byMerchant || []" border stripe>
         <el-table-column label="商家" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">{{ row.brandName || `商家 #${row.merchantId}` }}<span class="muted">（{{ row.username }}）</span></template>
         </el-table-column>
-        <el-table-column v-for="c in CARDS" :key="c.key" :label="c.label" min-width="110" align="right">
+        <el-table-column v-for="c in CARDS" :key="c.key" :label="c.label" min-width="110" align="right" class-name="num">
           <template #default="{ row }">{{ c.duration ? fmtDuration(row[c.key]) : row[c.key] }}</template>
         </el-table-column>
+        <template #empty>
+          <el-empty description="所选范围内暂无商家数据" :image-size="64" />
+        </template>
       </el-table>
     </el-card>
 
-    <el-card shadow="never">
+    <el-card shadow="never" class="block">
       <template #header>按服饰</template>
-      <el-table :data="data.byGarment" border stripe empty-text="暂无数据">
+      <el-skeleton v-if="!loaded" :rows="4" animated />
+      <el-table v-else :data="data.byGarment" border stripe>
         <el-table-column label="服饰" min-width="160" show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.garmentTitle || `服饰 #${row.garmentId}` }}
@@ -72,9 +107,12 @@
           </template>
         </el-table-column>
         <el-table-column v-if="admin" prop="brandName" label="品牌" min-width="120" show-overflow-tooltip />
-        <el-table-column v-for="c in GARMENT_COLS" :key="c.key" :label="c.label" min-width="110" align="right">
+        <el-table-column v-for="c in GARMENT_COLS" :key="c.key" :label="c.label" min-width="110" align="right" class-name="num">
           <template #default="{ row }">{{ c.duration ? fmtDuration(row[c.key]) : row[c.key] }}</template>
         </el-table-column>
+        <template #empty>
+          <el-empty description="所选范围内暂无服饰数据" :image-size="64" />
+        </template>
       </el-table>
     </el-card>
   </div>
@@ -121,6 +159,8 @@ function queryMerchantId() {
 const filter = reactive({ merchantId: queryMerchantId(), deviceId: '' });
 const metric = ref('tryonCount');
 const loading = ref(false);
+// 首次请求结束前显示骨架；之后刷新用遮罩，避免布局跳动
+const loaded = ref(false);
 const exporting = ref(false);
 const data = ref({ totals: {}, daily: [], byGarment: [], byMerchant: [] });
 const merchants = ref([]);
@@ -159,6 +199,7 @@ async function load() {
     ElMessage.error(e.message);
   } finally {
     loading.value = false;
+    loaded.value = true;
   }
 }
 
@@ -206,6 +247,23 @@ onMounted(async () => {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+  min-width: 0;
+}
+.f-range {
+  width: 260px;
+}
+.f-merchant {
+  width: 200px;
+}
+.f-device {
+  width: 180px;
+}
+.actions {
+  display: flex;
+  gap: 8px;
+}
+.actions .el-button + .el-button {
+  margin-left: 0;
 }
 .block {
   margin-bottom: 16px;
@@ -213,14 +271,76 @@ onMounted(async () => {
 .card {
   margin-bottom: 16px;
 }
+/* 指标卡：可点击切换趋势图指标；当前指标用主色描边标示（真实选中状态） */
+.stat-card {
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+.stat-card :deep(.el-card__body) {
+  padding: 16px 20px;
+}
+.stat-card:hover {
+  border-color: var(--el-border-color-light);
+}
+.stat-card.active {
+  border-color: var(--el-color-primary);
+}
+.stat-card:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 2px;
+}
 .stat-title {
   font-size: 13px;
-  color: var(--el-text-color-regular);
-  margin-bottom: 4px;
+  line-height: 20px;
+  color: var(--el-text-color-secondary);
+}
+.stat-card.active .stat-title {
+  color: var(--el-color-primary);
 }
 .stat-value {
-  font-size: 22px;
+  margin-top: 4px;
+  font-size: 24px;
   line-height: 32px;
   font-weight: 600;
+  color: var(--el-text-color-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.stat-skeleton {
+  margin-top: 4px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+}
+.chart-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+.metric-switch {
+  flex-wrap: wrap;
+  font-weight: 400;
+}
+:deep(.num) {
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 767px) {
+  .filters,
+  .f-range,
+  .f-merchant,
+  .f-device {
+    width: 100%;
+  }
+  /* 日期区间选择器在窄屏占满一行 */
+  .f-range :deep(.el-range-input) {
+    min-width: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stat-card {
+    transition: none;
+  }
 }
 </style>
