@@ -6,7 +6,7 @@
       </el-radio-group>
       <el-button type="primary" @click="add">新增{{ KINDS[kind] }}</el-button>
     </div>
-    <p class="muted">停用后商家上传时不能再选，已上架服饰不受影响。标签不能删除，避免已有服饰丢失分类。</p>
+    <p class="muted tip">停用后商家上传时不能再选，已上架服饰不受影响。标签不能删除，避免已有服饰丢失分类。</p>
 
     <el-table v-loading="loading" :data="rows" border stripe empty-text="暂无数据">
       <el-table-column prop="name" label="名称" min-width="160" />
@@ -79,3 +79,10 @@ async function update(row, body) {
 
 onMounted(load);
 </script>
+
+<style scoped>
+/* 说明文字紧跟工具栏，去掉 p 默认上下外边距 */
+.tip {
+  margin: -4px 0 16px;
+}
+</style>

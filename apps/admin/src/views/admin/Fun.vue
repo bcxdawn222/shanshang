@@ -126,7 +126,7 @@
                   <el-input v-model="fortune.slots[slot][i]" :maxlength="SLOT_WORD_MAX" :aria-label="`${sText}第 ${i + 1} 项`" style="width: 180px" />
                   <el-button link type="danger" :disabled="fortune.slots[slot].length <= 1" :aria-label="`删除${sText}第 ${i + 1} 项`" @click="fortune.slots[slot].splice(i, 1)">×</el-button>
                 </div>
-                <el-button size="small" :disabled="fortune.slots[slot].length >= FORTUNE_LIST_MAX" @click="fortune.slots[slot].push('')">新增</el-button>
+                <el-button :disabled="fortune.slots[slot].length >= FORTUNE_LIST_MAX" @click="fortune.slots[slot].push('')">新增</el-button>
               </div>
             </div>
           </div>
@@ -532,6 +532,6 @@ onMounted(load);
 .word {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 4px;
 }
 </style>

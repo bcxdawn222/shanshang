@@ -18,7 +18,7 @@
           </el-form-item>
         </el-col>
       </el-row>
-      <el-form-item>
+      <el-form-item class="form-actions">
         <el-button type="primary" native-type="submit" :loading="loading">保存</el-button>
         <span class="muted" style="margin-left: 12px">修改后其他设备上的登录会全部退出</span>
       </el-form-item>
@@ -69,3 +69,10 @@ async function submit() {
   }
 }
 </script>
+
+<style scoped>
+/* 最后一行（保存按钮）去掉底部间距，避免和卡片 24px 内边距叠加 */
+.form-actions {
+  margin-bottom: 0;
+}
+</style>

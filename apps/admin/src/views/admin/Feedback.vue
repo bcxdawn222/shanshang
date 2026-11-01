@@ -143,7 +143,7 @@ onMounted(async () => {
   margin-bottom: 12px;
   padding: 8px 12px;
   background: var(--el-fill-color-light);
-  border-radius: 4px;
+  border-radius: 8px;
 }
 .pager {
   margin-top: 16px;

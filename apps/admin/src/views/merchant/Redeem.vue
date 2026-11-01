@@ -184,8 +184,11 @@ onMounted(loadRecords);
 .block {
   margin-bottom: 16px;
 }
+/* 短码输入框和查询按钮同高：表单默认 42px，按钮是 40px，这里统一回 40px */
 .lookup {
+  --el-component-size: 40px;
   display: flex;
+  align-items: center;
   gap: 12px;
 }
 .code-input {
@@ -231,6 +234,10 @@ onMounted(loadRecords);
 }
 /* 手机扫码打开：图片居中、输入框占满、表格只留关键列 */
 @media (max-width: 768px) {
+  /* 手机上短码输入框 / 查询按钮 46px，满足 44px 触控目标（表单内默认只有 42px） */
+  .lookup {
+    --el-component-size: 46px;
+  }
   .code-input {
     max-width: none;
     flex: 1;

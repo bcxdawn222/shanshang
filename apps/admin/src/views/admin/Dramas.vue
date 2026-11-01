@@ -72,7 +72,7 @@
               </div>
             </el-option>
           </el-select>
-          <div class="muted">只能选已上架的服饰；已下架的服饰设备上不显示</div>
+          <div class="muted hint">只能选已上架的服饰；已下架的服饰设备上不显示</div>
         </el-form-item>
         <el-form-item label="排序" prop="sort">
           <el-input-number v-model="form.sort" :min="0" :max="9999" :step="1" :precision="0" />
@@ -248,12 +248,20 @@ onMounted(() => {
 .poster {
   width: 60px;
   height: 80px;
-  border-radius: 4px;
+  border-radius: 6px;
+}
+/* 表单内容区行高随控件变成 42px，说明文字单独收回 20px */
+.file-box,
+.hint {
+  line-height: 20px;
+}
+.hint {
+  margin-top: 4px;
 }
 .file-box {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .preview {
   width: 120px;
@@ -271,10 +279,10 @@ onMounted(() => {
   width: 24px;
   height: 24px;
   object-fit: cover;
-  border-radius: 2px;
+  border-radius: 4px;
 }
 .unit {
-  margin-left: 10px;
+  margin-left: 12px;
   color: var(--el-text-color-secondary);
   font-size: 13px;
 }

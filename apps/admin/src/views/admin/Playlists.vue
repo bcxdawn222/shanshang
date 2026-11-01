@@ -313,7 +313,7 @@ onMounted(async () => {
 .dev {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   width: 100%;
   min-width: 0;
 }
@@ -322,29 +322,30 @@ onMounted(async () => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* 与菜单项文字左缘对齐（菜单项外边距 10px + 内边距 12px） */
 .empty-dev {
-  padding: 12px 20px;
+  padding: 12px 22px 16px;
 }
 .main {
   flex: 1;
   min-width: 0;
 }
 .tip {
-  margin-bottom: 12px;
+  margin-bottom: 16px;
 }
 .thumb {
   display: block;
   width: 96px;
   height: 54px;
-  border-radius: 4px;
+  border-radius: 6px;
   background: #000;
   object-fit: contain;
 }
 .type-tag {
-  margin-right: 6px;
+  margin-right: 8px;
 }
 .unit {
-  margin-left: 6px;
+  margin-left: 8px;
   color: var(--el-text-color-secondary);
   font-size: 13px;
 }

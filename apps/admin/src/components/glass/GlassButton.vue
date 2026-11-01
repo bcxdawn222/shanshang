@@ -2,7 +2,7 @@
   <button
     :type="nativeType"
     class="g-btn glass-hover"
-    :class="[`glass-${v}`, `g-btn--${type}`, { 'is-loading': loading }]"
+    :class="[`glass-${v}`, `g-btn--${type}`, { 'g-btn--large': size === 'large', 'is-loading': loading }]"
     :disabled="disabled || loading"
     :aria-busy="loading ? 'true' : undefined"
   >
@@ -33,6 +33,12 @@ const props = defineProps({
     default: 'button',
     validator: (t) => ['button', 'submit', 'reset'].includes(t),
   },
+  /** large = 46px，用于独立表单的主按钮（与 el-button large 一致） */
+  size: {
+    type: String,
+    default: 'default',
+    validator: (s) => ['default', 'large'].includes(s),
+  },
   disabled: { type: Boolean, default: false },
   loading: { type: Boolean, default: false },
 });
@@ -51,9 +57,10 @@ const v = useGlassVariant(props);
   justify-content: center;
   gap: 6px;
   box-sizing: border-box;
-  min-height: 36px;
+  /* 尺寸跟随整站标准：默认 40px（表单内 42px，随 --el-component-size），large 46px */
+  min-height: var(--glass-btn-height, var(--el-component-size, 40px));
   padding: 0 16px;
-  border-radius: 10px;
+  border-radius: var(--glass-btn-radius, 10px);
   font: inherit;
   font-size: 14px;
   font-weight: 500;
@@ -62,6 +69,12 @@ const v = useGlassVariant(props);
   cursor: pointer;
   user-select: none;
   -webkit-tap-highlight-color: transparent;
+}
+.g-btn--large {
+  --glass-btn-height: var(--el-component-size-large, 46px);
+  padding: 0 24px;
+  font-size: 15px;
+  font-weight: 600;
 }
 .g-btn--primary,
 .g-btn--danger {

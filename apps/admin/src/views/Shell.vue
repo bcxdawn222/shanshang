@@ -206,6 +206,8 @@ async function onLogout() {
 }
 /* 玻璃面 / 吸顶 / 高度由 GlassNavbar 负责；它是 el-main 的兄弟节点，可以带 backdrop-filter */
 .header {
+  /* 56px = 40px 控件 + 上下各 8px；左右 20px 与 el-main 内边距对齐 */
+  --glass-navbar-height: 56px;
   flex-shrink: 0;
   justify-content: space-between;
 }
@@ -225,6 +227,10 @@ async function onLogout() {
 @media (max-width: 768px) {
   .aside {
     display: none;
+  }
+  /* 顶栏左右边距跟内容区一起收到 12px */
+  .header {
+    --glass-navbar-padding: 0 12px;
   }
   :deep(.el-main) {
     padding: 12px;

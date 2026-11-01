@@ -276,7 +276,7 @@ onUnmounted(() => clearInterval(timer));
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 14px;
+  gap: 16px;
   min-height: 120px;
 }
 .cell {
@@ -301,7 +301,7 @@ onUnmounted(() => clearInterval(timer));
 }
 .info {
   flex: 1;
-  padding: 10px 12px 12px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -367,7 +367,8 @@ onUnmounted(() => clearInterval(timer));
   justify-content: center;
   gap: 8px;
   border: 2px dashed var(--el-border-color);
-  border-radius: 16px;
+  /* 空格子与卡片同为 20px 圆角 */
+  border-radius: 20px;
   color: var(--el-text-color-secondary);
   cursor: pointer;
   background: var(--glass-bg);
@@ -388,6 +389,6 @@ onUnmounted(() => clearInterval(timer));
   max-width: 160px;
   max-height: 160px;
   margin-top: 8px;
-  border-radius: 4px;
+  border-radius: 8px;
 }
 </style>

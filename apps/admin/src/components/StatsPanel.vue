@@ -185,7 +185,7 @@ onMounted(async () => {
 .filters {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 8px;
 }
 .block {
   margin-bottom: 16px;

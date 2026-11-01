@@ -7,11 +7,13 @@ body,
 
 /* 字体、页面背景、深浅色变量见 glass.css（商家后台暗色主题 SET-04 也在那里适配） */
 
+/* 间距走 8px 节奏；窄屏时按钮组换行，不挤压说明文字 */
 .page-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 16px;
   margin-bottom: 16px;
 }
 

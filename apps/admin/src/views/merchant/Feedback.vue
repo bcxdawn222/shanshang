@@ -6,7 +6,10 @@
         <el-form-item>
           <el-input v-model="content" type="textarea" :rows="4" maxlength="500" show-word-limit placeholder="问题、建议都可以写，管理员会尽快回复" aria-label="留言内容" />
         </el-form-item>
-        <el-button type="primary" native-type="submit" :loading="saving">提交</el-button>
+        <!-- 放进 form-item 才能套用表单主按钮标准（46px） -->
+        <el-form-item class="form-actions">
+          <el-button type="primary" native-type="submit" :loading="saving">提交</el-button>
+        </el-form-item>
       </el-form>
     </el-card>
 
@@ -107,7 +110,11 @@ onMounted(load);
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
+}
+/* 最后一行去掉底部间距，避免和卡片 24px 内边距叠加 */
+.form-actions {
+  margin-bottom: 0;
 }
 .content {
   white-space: pre-wrap;
@@ -118,7 +125,7 @@ onMounted(load);
   margin-top: 8px;
   padding: 8px 12px;
   background: var(--el-fill-color-light);
-  border-radius: 4px;
+  border-radius: 8px;
 }
 .pager {
   margin-top: 16px;

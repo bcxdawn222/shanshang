@@ -9,7 +9,7 @@
 <script setup>
 /**
  * 毛玻璃卡片。插槽：header / default / footer。
- * 可调：--glass-card-padding（默认 20px）、--glass-card-radius（默认 16px）；
+ * 可调：--glass-card-padding（默认 24px）、--glass-card-radius（默认 20px，与 el-card 一致）；
  * 想要悬停加深，在使用处加 class="glass-hover"。
  */
 import { useGlassVariant, variantProp } from './useGlassVariant.js';
@@ -32,8 +32,8 @@ const v = useGlassVariant(props);
   --glass-u-blur: var(--glass-c-blur);
   --glass-u-saturate: var(--glass-c-saturate);
   box-sizing: border-box;
-  padding: var(--glass-card-padding, 20px);
-  border-radius: var(--glass-card-radius, 16px);
+  padding: var(--glass-card-padding, 24px);
+  border-radius: var(--glass-card-radius, 20px);
   color: var(--glass-u-text);
   box-shadow: var(--glass-shadow);
 }

@@ -84,9 +84,10 @@ function onInput(e) {
   --glass-u-saturate: var(--glass-c-saturate);
   box-sizing: border-box;
   width: 100%;
-  min-height: 36px;
+  /* 与 el-input 同高同圆角：默认 40px，放进 el-form 自动 42px */
+  min-height: var(--glass-input-height, var(--el-component-size, 40px));
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: var(--glass-input-radius, 8px);
   font: inherit;
   font-size: 14px;
   color: var(--glass-u-text);

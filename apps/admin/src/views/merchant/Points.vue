@@ -151,13 +151,23 @@ onMounted(refresh);
 .block {
   margin-bottom: 16px;
 }
+/* 三块统计卡同高：标题 20px 行高 + 4px + 数值 32px（与 el-statistic 对齐） */
 .stat-title {
   font-size: 14px;
+  line-height: 20px;
   color: var(--el-text-color-regular);
   margin-bottom: 4px;
 }
+/* 数值是文字行高，不是控件高度，保持 32px */
 .stat-value {
   font-size: 20px;
+  line-height: 32px;
+}
+/* el-statistic 标题默认 12px，和旁边两块统一成 14px */
+.block :deep(.el-statistic) {
+  --el-statistic-title-font-size: 14px;
+}
+.block :deep(.el-statistic__content) {
   line-height: 32px;
 }
 .recharge {

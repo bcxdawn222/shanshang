@@ -190,8 +190,9 @@ onBeforeUnmount(() => {
   box-sizing: border-box;
   max-width: 100%;
   margin: auto;
-  padding: 20px;
-  border-radius: 16px;
+  /* 与 el-dialog 一致：圆角 20px、内边距 24px */
+  padding: var(--glass-modal-padding, 24px);
+  border-radius: var(--glass-modal-radius, 20px);
   color: var(--glass-u-text);
   box-shadow: var(--glass-shadow-pop);
   outline: none;
@@ -205,8 +206,8 @@ onBeforeUnmount(() => {
 }
 .g-modal__close {
   position: absolute;
-  top: 14px;
-  right: 14px;
+  top: 20px;
+  right: 20px;
   width: 28px;
   height: 28px;
   display: inline-flex;

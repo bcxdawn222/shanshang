@@ -79,7 +79,7 @@
             <el-form-item label="店铺位置">
               <el-input v-model.trim="form.shopLocation" maxlength="60" placeholder="如：3F-A12 某某女装，试穿时显示在屏幕角落" />
             </el-form-item>
-            <el-form-item>
+            <el-form-item class="form-actions">
               <el-button type="primary" native-type="submit" :loading="saving">保存</el-button>
             </el-form-item>
           </el-form>
@@ -152,7 +152,12 @@ async function save() {
   margin-top: 8px;
   font-size: 22px;
   font-weight: 600;
+  /* 文字行高（与链接按钮同高），不是控件高度，保持 32px */
   line-height: 32px;
+}
+/* 最后一行（保存按钮）去掉底部间距，避免和卡片 24px 内边距叠加 */
+.form-actions {
+  margin-bottom: 0;
 }
 .stat-unit {
   font-size: 13px;

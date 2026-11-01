@@ -10,6 +10,7 @@
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="err" />
       <el-button type="primary" native-type="submit" :loading="loading" style="width: 100%">登录</el-button>
     </el-form>
+    <p class="hint">登录后将按账号权限自动进入对应页面</p>
     <div v-if="!isAdmin" class="links">
       还没有账号？<router-link to="/merchant/register">注册商家</router-link>
     </div>
@@ -57,8 +58,14 @@ async function submit() {
 .err {
   margin-bottom: 12px;
 }
+.hint {
+  margin: 16px 0 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
 .links {
-  margin-top: 14px;
+  margin-top: 10px;
   text-align: center;
   font-size: 13px;
   color: var(--el-text-color-secondary);

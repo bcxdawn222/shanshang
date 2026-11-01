@@ -91,7 +91,7 @@ onMounted(() => load());
 
 <style scoped>
 .more {
-  margin-top: 12px;
+  margin-top: 16px;
   text-align: center;
 }
 </style>

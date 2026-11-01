@@ -47,6 +47,10 @@ onMounted(async () => {
   width: 240px;
   height: 240px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 4px;
+  border-radius: 8px;
+}
+/* 说明文字：上方 16px，去掉段落默认下边距（卡片已有 24px 内边距） */
+.tip p {
+  margin: 16px 0 0;
 }
 </style>

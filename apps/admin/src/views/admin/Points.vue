@@ -149,7 +149,7 @@
 
           <el-form label-width="130px">
             <el-form-item label="收款码">
-              <div>
+              <div class="qr-box">
                 <el-image
                   v-if="config.rechargeQrUrl"
                   :src="mediaUrl(config.rechargeQrUrl)"
@@ -377,14 +377,14 @@ onMounted(() => {
 <style scoped>
 .filters {
   display: flex;
-  gap: 8px;
+  gap: 12px;
 }
 .pager {
   margin-top: 16px;
   justify-content: flex-end;
 }
 .unit {
-  margin-left: 10px;
+  margin-left: 12px;
   color: var(--el-text-color-secondary);
   font-size: 13px;
 }
@@ -405,6 +405,10 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-top: 10px;
+  margin-top: 12px;
+}
+/* 表单内容区行高随控件变成 42px，收款码区域的说明文字单独收回 20px */
+.qr-box {
+  line-height: 20px;
 }
 </style>

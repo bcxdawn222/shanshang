@@ -64,7 +64,7 @@
         </el-form-item>
         <el-form-item v-if="dialog.uploading || dialog.progress" label="进度">
           <el-progress :percentage="dialog.progress" :status="dialog.progress === 100 ? 'success' : undefined" style="width: 100%" />
-          <div v-if="dialog.progress === 100 && dialog.uploading" class="muted">上传完成，服务器处理中…</div>
+          <div v-if="dialog.progress === 100 && dialog.uploading" class="muted hint">上传完成，服务器处理中…</div>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -228,14 +228,19 @@ onMounted(load);
   display: block;
   width: 168px;
   height: 96px;
-  border-radius: 4px;
+  border-radius: 8px;
   background: #000;
   object-fit: contain;
+}
+/* 表单内容区行高随控件变成 42px，说明文字单独收回 20px */
+.file-box,
+.hint {
+  line-height: 20px;
 }
 .file-box {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .preview {
   max-width: 360px;

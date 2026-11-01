@@ -24,7 +24,7 @@
       <el-row :gutter="24">
         <el-col v-for="q in QRS" :key="q.kind" :xs="24" :md="12">
           <el-form-item :label="q.label">
-            <div>
+            <div class="qr-box">
               <el-image
                 v-if="info[q.field]"
                 :src="mediaUrl(info[q.field])"
@@ -125,13 +125,17 @@ async function upload(kind, e) {
   width: 160px;
   height: 160px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 4px;
+  border-radius: 8px;
+}
+/* 表单内容区行高随控件变成 42px，二维码区域的说明文字单独收回 20px */
+.qr-box {
+  line-height: 20px;
 }
 .ops {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  margin-top: 8px;
+  margin-top: 12px;
 }
 </style>

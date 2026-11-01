@@ -23,7 +23,7 @@
         </div>
       </el-col>
     </el-row>
-    <p class="muted">有问题也可以在“留言反馈”里留言，管理员回复后会显示在留言列表里。</p>
+    <p class="muted foot-tip">有问题也可以在“留言反馈”里留言，管理员回复后会显示在留言列表里。</p>
   </el-card>
 </template>
 
@@ -66,6 +66,10 @@ onMounted(async () => {
   width: 180px;
   height: 180px;
   border: 1px solid var(--el-border-color-lighter);
-  border-radius: 4px;
+  border-radius: 8px;
+}
+/* 底部说明：和上方内容拉开 16px，去掉段落默认下边距（卡片已有 24px 内边距） */
+.foot-tip {
+  margin: 16px 0 0;
 }
 </style>

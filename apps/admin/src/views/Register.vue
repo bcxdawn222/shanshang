@@ -70,8 +70,9 @@ async function submit() {
 .err {
   margin-bottom: 12px;
 }
+/* 没有 .hint，链接直接接在按钮下方，间距与登录页 .hint 一致 */
 .links {
-  margin-top: 14px;
+  margin-top: 16px;
   text-align: center;
   font-size: 13px;
   color: var(--el-text-color-secondary);

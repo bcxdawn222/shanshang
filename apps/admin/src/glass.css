@@ -13,11 +13,12 @@
 /* ---------- 浅色 ---------- */
 :root {
   --glass-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', sans-serif;
-  --glass-blur: blur(20px) saturate(180%);
-  --glass-blur-strong: blur(28px) saturate(180%);
+  /* 更通透（向登录卡片看齐）：模糊减半、底色降到 0.48；表格行仍不透明，数据可读性不受影响 */
+  --glass-blur: blur(12px) saturate(160%);
+  --glass-blur-strong: blur(20px) saturate(170%);
 
   /* 玻璃面 */
-  --glass-bg: rgba(255, 255, 255, 0.62);
+  --glass-bg: rgba(255, 255, 255, 0.48);
   --glass-bg-strong: rgba(255, 255, 255, 0.8);
   --glass-border: rgba(255, 255, 255, 0.65);
   --glass-edge: rgba(0, 0, 0, 0.08);
@@ -67,12 +68,24 @@
   --el-border-radius-base: 10px;
   --el-border-radius-small: 6px;
 
+  /*
+   * 尺寸标准（与登录卡片一致）：
+   * - 默认控件 40px（工具栏按钮 / 筛选框，触控目标接近 44px）
+   * - 表单内控件 42px（见下方 .el-form），圆角 8px
+   * - large = 46px，用于独立表单的主按钮（提交 / 保存）
+   */
+  --el-component-size: 40px;
+  --el-component-size-large: 46px;
+  --el-input-border-radius: 8px;
+
   --el-text-color-primary: #1d1d1f;
   --el-text-color-regular: #3c3c43;
-  --el-text-color-secondary: #6e6e73;
-  --el-text-color-placeholder: #8e8e93;
+  /* 玻璃面变透后按最坏光斑底重算：secondary 4.79:1、placeholder 4.77:1（原值 4.07 / 3.07 不达标） */
+  --el-text-color-secondary: #636366;
+  --el-text-color-placeholder: #6e6e73;
 
-  --el-border-color: #d2d2d7;
+  /* 输入框边框是控件边界，需 ≥3:1（WCAG 1.4.11）；更浅的 -light / -lighter 是装饰分隔线，不受此限 */
+  --el-border-color: #808086;
   --el-border-color-light: #dedee3;
   --el-border-color-lighter: #e8e8ed;
   --el-border-color-extra-light: #f0f0f5;
@@ -85,7 +98,7 @@
 
 /* ---------- 深色（商家后台 html.dark，覆盖 Element Plus dark css-vars） ---------- */
 html.dark {
-  --glass-bg: rgba(30, 30, 38, 0.58);
+  --glass-bg: rgba(30, 30, 38, 0.46);
   --glass-bg-strong: rgba(38, 38, 46, 0.8);
   --glass-border: rgba(255, 255, 255, 0.1);
   --glass-edge: rgba(255, 255, 255, 0.12);
@@ -129,9 +142,11 @@ html.dark {
   --el-text-color-primary: #f5f5f7;
   --el-text-color-regular: #d1d1d6;
   --el-text-color-secondary: #a1a1a6;
-  --el-text-color-placeholder: #8e8e93;
+  /* 深色输入框上 4.71:1（原 #8e8e93 只有 3.57） */
+  --el-text-color-placeholder: #a4a4a9;
 
-  --el-border-color: #48484e;
+  /* 控件边界 ≥3:1 */
+  --el-border-color: #7a7a80;
   --el-border-color-light: #3a3a40;
   --el-border-color-lighter: #323238;
   --el-border-color-extra-light: #2a2a30;
@@ -181,7 +196,9 @@ body {
 html.dark .el-card {
   --el-card-bg-color: var(--glass-bg);
   --el-card-border-color: var(--glass-border);
-  --el-card-border-radius: 16px;
+  /* 与登录卡片同一标准：更大的圆角和内边距 */
+  --el-card-border-radius: 20px;
+  --el-card-padding: 24px;
   box-shadow: var(--glass-shadow);
   -webkit-backdrop-filter: var(--glass-blur);
   backdrop-filter: var(--glass-blur);
@@ -197,8 +214,8 @@ html.dark .el-card {
 /* ---------- 对话框 / 消息框 ---------- */
 .el-dialog {
   --el-dialog-bg-color: var(--glass-bg-strong);
-  --el-dialog-border-radius: 16px;
-  --el-dialog-padding-primary: 20px;
+  --el-dialog-border-radius: 20px;
+  --el-dialog-padding-primary: 24px;
   border: 1px solid var(--glass-edge);
   box-shadow: var(--glass-shadow-pop);
   -webkit-backdrop-filter: var(--glass-blur-strong);
@@ -206,6 +223,11 @@ html.dark .el-card {
 }
 .el-dialog__title {
   font-weight: 600;
+}
+/* 关闭按钮固定 48×48、top:0；内边距改成 24px 后要跟着下移，和标题居中对齐 */
+.el-dialog__headerbtn {
+  top: calc(var(--el-dialog-padding-primary) - 12px);
+  right: calc(var(--el-dialog-padding-primary) - 12px);
 }
 .el-message-box {
   --el-messagebox-border-radius: 16px;
@@ -331,10 +353,103 @@ html.dark .el-card {
     0 0 0 1px var(--el-color-primary) inset,
     0 0 0 3px rgba(var(--el-color-primary-rgb), 0.22);
 }
+/*
+ * Element Plus 默认按钮高度写死 32px，改成跟随 --el-component-size，和输入框同高。
+ * 用 :where() 把特异性压到 (0,1,0)：组件里的 scoped 覆盖（如登录卡片 46px 主按钮）才能生效
+ */
+.el-button:where(:not(.is-link):not(.is-text):not(.is-circle):not(.el-button--small):not(.el-button--large)) {
+  height: var(--el-component-size);
+  padding: 0 16px;
+}
+.el-button--large:not(.is-link):not(.is-text) {
+  --el-button-size: var(--el-component-size-large);
+  padding: 0 22px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+/* 单选按钮组 / 下拉框同样写死了 32px，跟随 --el-component-size，工具栏里和按钮对齐 */
+.el-radio-button:not(.el-radio-button--small):not(.el-radio-button--large) .el-radio-button__inner {
+  display: inline-flex;
+  align-items: center;
+  height: var(--el-component-size);
+  padding: 0 16px;
+}
+.el-select:not(.el-select--small):not(.el-select--large) .el-select__wrapper {
+  min-height: var(--el-component-size);
+}
+/* 输入类圆角 8px：Element Plus 在组件上重新声明了 --el-input-border-radius，写在 :root 上会被盖掉 */
+.el-input,
+.el-textarea,
+.el-date-editor,
+.el-autocomplete {
+  --el-input-border-radius: 8px;
+}
+.el-select__wrapper {
+  border-radius: 8px;
+}
+.el-input-number__decrease {
+  border-radius: 8px 0 0 8px;
+}
+.el-input-number__increase {
+  border-radius: 0 8px 8px 0;
+}
+/* 表格单元格里的输入框 / 下拉保持紧凑，不撑高行（单元格按钮都是 link，不受影响） */
+.el-table {
+  --el-component-size: 32px;
+}
+
+/* ---------- 表单：与登录卡片同一标准（42px 输入框、加粗标签、46px 主按钮） ---------- */
+.el-form {
+  --el-component-size: 42px;
+}
+/* 筛选栏（inline）保持 40px，和工具栏按钮对齐 */
+.el-form--inline {
+  --el-component-size: 40px;
+}
+.el-form-item__label {
+  font-weight: 600;
+}
+/* 横排标签：行高跟控件一致，否则标签会比输入框偏上 */
+.el-form-item--default .el-form-item__label,
+.el-form-item--default .el-form-item__content {
+  line-height: var(--el-component-size);
+}
+.el-form-item--default .el-form-item__label {
+  height: var(--el-component-size);
+}
+/* 表单项里的说明文字 / 单位不继承 42px 行高，换行后行距正常 */
+.el-form-item__content .muted,
+.el-form-item__content .unit {
+  line-height: 20px;
+}
+/* 多行内容（textarea / 文件选择）：标签对齐第一行，而不是整块的中线 */
+.el-form-item--default:has(.el-textarea, .file-box) .el-form-item__label {
+  line-height: 32px;
+}
+/* 顶部标签：标签紧贴输入框 */
+.el-form--label-top .el-form-item__label {
+  height: auto;
+  line-height: 20px;
+  margin-bottom: 8px;
+}
+/* 独立表单（非筛选栏）的提交按钮：46px、圆角 10px */
+.el-form:not(.el-form--inline) .el-form-item__content > .el-button--primary:not(.is-link):not(.is-text):not(.is-plain):not(.el-button--small) {
+  height: var(--el-component-size-large);
+  padding: 0 24px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
 
 /* ---------- tag / 分页 / tabs ---------- */
 .el-tag {
   --el-tag-border-radius: 6px;
+}
+/* 页码按钮默认 32px：跟随 --el-component-size，和每页条数下拉对齐（small 分页不受影响） */
+.el-pagination:not(.el-pagination--small) {
+  --el-pagination-button-height: var(--el-component-size);
+  --el-pagination-button-width: var(--el-component-size);
 }
 .el-pagination {
   --el-pagination-border-radius: 8px;

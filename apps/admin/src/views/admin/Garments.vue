@@ -10,7 +10,7 @@
       </el-radio-group>
       <el-button @click="load">刷新</el-button>
     </div>
-    <p class="muted">审核期内无人处理，到时间自动上架；可以提前通过或驳回。</p>
+    <p class="muted intro">审核期内无人处理，到时间自动上架；可以提前通过或驳回。</p>
 
     <el-table v-loading="loading" :data="items" border stripe empty-text="暂无服饰">
       <el-table-column label="图片" width="96">
@@ -131,9 +131,13 @@ onMounted(load);
 </script>
 
 <style scoped>
+/* 说明文字：上方已有 page-head 的 16px，这里只留下边距 */
+.intro {
+  margin: 0 0 16px;
+}
 .thumb {
   width: 64px;
   height: 64px;
-  border-radius: 4px;
+  border-radius: 6px;
 }
 </style>
