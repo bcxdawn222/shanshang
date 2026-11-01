@@ -22,6 +22,16 @@
       :title="`余额低于 ${fmtPoints(points.hideThreshold)} 积分，服饰已暂停在设备展示，请充值`"
     />
 
+    <!-- 待办提醒：只用已有接口数据，拿不到的条目不显示 -->
+    <el-card v-if="todos.length" shadow="never" class="card">
+      <template #header>待办提醒</template>
+      <div v-for="t in todos" :key="t.key" class="todo">
+        <el-tag :type="t.tag" size="small">{{ t.label }}</el-tag>
+        <span class="todo-text">{{ t.text }}</span>
+        <el-button type="primary" link @click="router.push(t.to)">{{ t.action }}</el-button>
+      </div>
+    </el-card>
+
     <!-- 统计卡片：宽屏一行三块，窄屏一块一行 -->
     <el-row v-if="account.status === 'approved' && points" :gutter="16">
       <el-col :xs="24" :sm="8">
@@ -99,6 +109,8 @@ import { STATUS_TAG, STATUS_TEXT, fmtDuration, fmtPoints, fmtTime, store } from 
 const router = useRouter();
 const account = ref(null);
 const points = ref(null);
+// 自己的服饰列表（仅用于待办提醒）；拿不到为 null
+const garments = ref(null);
 const m = computed(() => account.value?.merchant ?? {});
 const form = reactive({ nickname: '', shopLocation: '' });
 const saving = ref(false);
@@ -119,8 +131,40 @@ onMounted(async () => {
   }
   // 积分接口只对已审核商家开放；失败不打扰（服务端未就绪时也不影响概览）
   if (account.value?.status === 'approved') {
-    points.value = await api('merchant/points').catch(() => null);
+    const [p, g] = await Promise.all([
+      api('merchant/points').catch(() => null),
+      api('merchant/garments').catch(() => null),
+    ]);
+    points.value = p;
+    garments.value = g?.items ?? null;
   }
+});
+
+// 待办：余额低于隐藏阈值（服饰已暂停展示）、有服饰被驳回；留言没有“未读”数据，不做该条
+const todos = computed(() => {
+  const list = [];
+  if (points.value?.hidden) {
+    list.push({
+      key: 'balance',
+      tag: 'danger',
+      label: '余额不足',
+      text: `余额低于 ${fmtPoints(points.value.hideThreshold)} 积分，服饰已暂停在设备展示`,
+      action: '去充值',
+      to: '/merchant/points',
+    });
+  }
+  const rejected = (garments.value ?? []).filter((x) => x.status === 'rejected').length;
+  if (rejected) {
+    list.push({
+      key: 'rejected',
+      tag: 'warning',
+      label: '服饰未通过',
+      text: `有 ${rejected} 件服饰未通过审核，请查看原因后处理`,
+      action: '去查看',
+      to: { path: '/merchant/garments', query: { status: 'rejected' } },
+    });
+  }
+  return list;
 });
 
 async function save() {
@@ -158,6 +202,15 @@ async function save() {
 /* 最后一行（保存按钮）去掉底部间距，避免和卡片 24px 内边距叠加 */
 .form-actions {
   margin-bottom: 0;
+}
+.todo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 32px;
+}
+.todo-text {
+  flex: 1;
 }
 .stat-unit {
   font-size: 13px;

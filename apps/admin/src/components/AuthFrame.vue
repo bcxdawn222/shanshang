@@ -17,6 +17,7 @@
 
 <script setup>
 import { computed } from 'vue';
+import { mediaUrl } from '../api.js';
 import { store } from '../store.js';
 import Brand from './Brand.vue';
 import StarfieldBg from './StarfieldBg.vue';
@@ -25,7 +26,8 @@ import { GlassCard } from './glass/index.js';
 defineProps({ title: { type: String, required: true } });
 
 const bgStyle = computed(() =>
-  store.settings.loginBgUrl ? { backgroundImage: `url("${encodeURI(store.settings.loginBgUrl)}")` } : null,
+  // 上传的图片是 media/site/xxx 相对路径，经 mediaUrl 转成 /api/media/...；http(s) 和 / 开头的原样
+  store.settings.loginBgUrl ? { backgroundImage: `url("${encodeURI(mediaUrl(store.settings.loginBgUrl))}")` } : null,
 );
 </script>
 

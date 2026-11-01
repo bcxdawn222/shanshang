@@ -2,7 +2,9 @@ import { writeAudit } from '../lib/audit.js';
 import { requireAccount } from '../lib/guards.js';
 import { HttpError } from '../lib/http.js';
 import { VALID_SQL, imagePath, publicState } from '../lib/snapshots.js';
-import { recordRedeem } from '../lib/stats.js';
+import { recordRedeem, sendWorkbook, shanghaiDay, spreadsheetXml } from '../lib/stats.js';
+// LIKE 参数转义与 adminStats.js 同口径（转义 \ % _，配合 ESCAPE '\'）
+import { likeParam } from './adminStats.js';
 
 // { code } 或 { token } 二选一
 const targetBody = {
@@ -16,14 +18,28 @@ const targetBody = {
   },
 };
 
+// 核销记录筛选：from / to 为核销时间毫秒时间戳（含端点），keyword 按服饰名包含匹配
+const recordFilter = {
+  from: { type: 'integer', minimum: 0 },
+  to: { type: 'integer', minimum: 0 },
+  keyword: { type: 'string', maxLength: 50 },
+};
+
 const pageQuery = {
   type: 'object',
   additionalProperties: false,
   properties: {
     page: { type: 'integer', minimum: 1, default: 1 },
     pageSize: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+    ...recordFilter,
   },
 };
+
+// 导出：筛选与列表一致（不分页），不接受 merchantId，最多 REDEEM_EXPORT_MAX 行
+const exportQuery = { type: 'object', additionalProperties: false, properties: { ...recordFilter } };
+export const REDEEM_EXPORT_MAX = 10_000;
+// 毫秒时间戳 → 北京时间 YYYY-MM-DD HH:mm:ss
+const shanghaiTime = (ms) => new Date(ms + 8 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
 
 const notFound = () => new HttpError(404, 'SNAPSHOT_NOT_FOUND', '快照不存在，请核对短码');
 const redeemedError = () => new HttpError(409, 'SNAPSHOT_REDEEMED', '该优惠已核销，不能重复核销');
@@ -113,21 +129,40 @@ export default async function merchantRedeemRoutes(app, { ctx }) {
     return view(fresh, t);
   });
 
-  // 核销记录：只看自己已核销的
+  // 核销记录 WHERE：只看登录商家自己已核销的；列表、total、导出共用
+  const recordWhere = `WHERE s.merchant_id = @m AND s.redeemed_at IS NOT NULL
+      AND (@from IS NULL OR s.redeemed_at >= @from)
+      AND (@to IS NULL OR s.redeemed_at <= @to)
+      AND (@kw IS NULL OR g.title LIKE @kw ESCAPE '\\')`;
+  const recordParams = (request) => {
+    const { from = null, to = null, keyword } = request.query;
+    return { m: request.account.id, from, to, kw: likeParam(keyword) };
+  };
+  const countRecords = db.prepare(`SELECT COUNT(*) FROM snapshot s JOIN garment g ON g.id = s.garment_id ${recordWhere}`).pluck();
+  const listRecords = db.prepare(
+    `${base} ${recordWhere} ORDER BY s.redeemed_at DESC, s.id DESC LIMIT @limit OFFSET @offset`,
+  );
+
   app.get('/merchant/redemptions', { schema: { querystring: pageQuery } }, async (request) => {
     const { page, pageSize } = request.query;
-    const m = request.account.id;
-    const total = db
-      .prepare('SELECT COUNT(*) FROM snapshot WHERE merchant_id = ? AND redeemed_at IS NOT NULL')
-      .pluck()
-      .get(m);
-    const items = db
-      .prepare(
-        `${base} WHERE s.merchant_id = ? AND s.redeemed_at IS NOT NULL
-          ORDER BY s.redeemed_at DESC, s.id DESC LIMIT ? OFFSET ?`,
-      )
-      .all(m, pageSize, (page - 1) * pageSize)
+    const params = recordParams(request);
+    const total = countRecords.get(params);
+    const items = listRecords
+      .all({ ...params, limit: pageSize, offset: (page - 1) * pageSize })
       .map((r) => ({ id: r.id, code: r.code, garmentTitle: r.garment_title, createdAt: r.created_at, redeemedAt: r.redeemed_at }));
     return { items, total };
+  });
+
+  // 导出自己的核销记录（.xls）：筛选同列表，新的在前，最多 REDEEM_EXPORT_MAX 行
+  app.get('/merchant/redemptions/export', { schema: { querystring: exportQuery } }, async (request, reply) => {
+    const rows = listRecords.all({ ...recordParams(request), limit: REDEEM_EXPORT_MAX, offset: 0 });
+    const xml = spreadsheetXml([
+      {
+        name: '核销记录',
+        header: ['ID', '核销时间（北京时间）', '短码', '服饰 ID', '服饰', '生成时间（北京时间）'],
+        rows: rows.map((r) => [r.id, shanghaiTime(r.redeemed_at), r.code, r.garment_id, r.garment_title ?? '', shanghaiTime(r.created_at)]),
+      },
+    ]);
+    return sendWorkbook(reply, xml, `核销记录_${shanghaiDay(now())}.xls`);
   });
 }

@@ -10,10 +10,23 @@
         <el-button @click="load">刷新</el-button>
       </div>
     </div>
+    <!-- 本地搜索 + 状态筛选（不请求服务端）；筛选中不显示上传空格，避免误以为格位变多 -->
+    <div class="filter-bar">
+      <el-radio-group v-model="status">
+        <el-radio-button value="">全部</el-radio-button>
+        <el-radio-button value="reviewing">训练中</el-radio-button>
+        <el-radio-button value="ready">已上架</el-radio-button>
+        <el-radio-button value="rejected">未通过</el-radio-button>
+        <el-radio-button value="offline">已下架</el-radio-button>
+      </el-radio-group>
+      <el-input v-model="keyword" class="search" clearable :prefix-icon="Search" placeholder="名称 / 品类 / 颜色" aria-label="名称 / 品类 / 颜色" />
+    </div>
+    <p v-if="!loadError && filtering && !shown.length && !loading" class="muted">{{ emptyText('该状态下暂无服饰') }}</p>
 
-    <div v-loading="loading" class="grid">
-      <el-card v-for="g in items" :key="g.id" shadow="hover" class="cell" :body-style="{ padding: '0' }">
-        <img :src="mediaUrl(g.imagePath)" :alt="g.title" class="thumb" />
+    <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
+    <div v-else v-loading="loading" class="grid">
+      <el-card v-for="g in shown" :key="g.id" shadow="hover" class="cell" :body-style="{ padding: '0' }">
+        <img :src="mediaUrl(g.imagePath)" :alt="g.title" class="thumb" loading="lazy" decoding="async" />
         <div class="info">
           <div class="name" :title="g.title">{{ g.title }}</div>
           <!-- 卡片上只写状态（训练中 + 倒计时）；训练周期长说明只在上传弹窗里显示 -->
@@ -45,12 +58,12 @@
       </el-card>
 
       <!-- 格位内的空格：点击上传 -->
-      <div v-for="n in emptySlots" :key="`empty-${n}`" class="cell add" role="button" tabindex="0" @click="openUpload" @keyup.enter="openUpload">
+      <div v-for="n in filtering ? 0 : emptySlots" :key="`empty-${n}`" class="cell add" role="button" tabindex="0" @click="openUpload" @keyup.enter="openUpload" @keydown.space.prevent="openUpload">
         <el-icon :size="32"><Plus /></el-icon>
         <span>上传服饰</span>
       </div>
       <!-- 格位已满：再点“+”提示联系管理员（GAR-02） -->
-      <div v-if="emptySlots === 0" class="cell add locked" role="button" tabindex="0" @click="contactAdmin" @keyup.enter="contactAdmin">
+      <div v-if="!filtering && emptySlots === 0" class="cell add locked" role="button" tabindex="0" @click="contactAdmin" @keyup.enter="contactAdmin" @keydown.space.prevent="contactAdmin">
         <el-icon :size="32"><Plus /></el-icon>
         <span>添加更多格位</span>
       </div>
@@ -61,7 +74,7 @@
         <el-form-item label="服饰图片" prop="file">
           <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" aria-label="服饰图片" @change="onFile" />
           <div class="muted">JPG / PNG / WebP，不超过 10MB；建议平铺或模特正面图，背景干净</div>
-          <img v-if="preview" :src="preview" alt="预览" class="preview" />
+          <img v-if="preview" :src="preview" alt="预览" class="preview" loading="lazy" decoding="async" />
         </el-form-item>
         <el-form-item label="名称" prop="title">
           <el-input v-model.trim="form.title" maxlength="40" placeholder="如：法式碎花连衣裙" />
@@ -108,10 +121,12 @@
 </template>
 
 <script setup>
-import { Plus } from '@element-plus/icons-vue';
+import { Plus, Search } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';
 import { api, mediaUrl } from '../../api.js';
+import LoadError from '../../components/LoadError.vue';
+import { useListQuery } from '../../composables/useListQuery.js';
 
 // 文案按产品原文（GAR-06、SET-05）
 const TRAIN_NOTICE = '上传服饰需要等待1-2小时的训练周期，所用时长视情况而定，最长不超过2小时。';
@@ -121,8 +136,18 @@ const items = ref([]);
 const slots = ref({ quota: 0, used: 0 });
 const dicts = ref({});
 const loading = ref(false);
+// 列表加载失败的原因；非空时格子区域显示 LoadError，避免误显示成可上传的空格位
+const loadError = ref('');
 const nowMs = ref(Date.now());
 const emptySlots = computed(() => Math.max(slots.value.quota - slots.value.used, 0));
+
+// 本地搜索（名称 / 品类 / 颜色）+ 状态筛选，均同步到 URL；须在首次 load 前调用
+const status = ref('');
+const { keyword, filtered, emptyText } = useListQuery(items, ['title', 'category', 'color'], {
+  status: { ref: status, values: ['', 'reviewing', 'ready', 'rejected', 'offline'] },
+});
+const shown = computed(() => (status.value ? filtered.value.filter((g) => g.status === status.value) : filtered.value));
+const filtering = computed(() => Boolean(status.value || keyword.value.trim()));
 
 function statusText(g) {
   if (g.status === 'reviewing') return '训练中';
@@ -145,8 +170,9 @@ async function load() {
     const res = await api('merchant/garments');
     items.value = res.items;
     slots.value = res.slots;
+    loadError.value = '';
   } catch (e) {
-    ElMessage.error(e.message);
+    loadError.value = e.message || '加载失败';
   } finally {
     loading.value = false;
   }
@@ -273,6 +299,16 @@ onUnmounted(() => clearInterval(timer));
 </script>
 
 <style scoped>
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.search {
+  width: 240px;
+}
 .grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));

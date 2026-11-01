@@ -235,6 +235,26 @@ test('管理员加扣积分：备注必填、写审计、流水 balanceAfter 正
   assert.equal((await s.inject('GET', '/api/admin/points/ledger?pageSize=101', s.admin)).statusCode, 400);
 });
 
+test('积分对账（PT-06）：余额快照与流水之和一致时 diff 为 0，快照被改后报出差异', async (t) => {
+  const s = await setup();
+  t.after(() => s.h.close());
+  await s.adjust(s.m.id, 'add', 10);
+  await s.adjust(s.m.id, 'deduct', 2.5);
+
+  const ok = (await s.inject('GET', '/api/admin/points/reconcile', s.admin)).json();
+  const row = ok.items.find((x) => x.merchantId === s.m.id);
+  assert.deepEqual(row, { merchantId: s.m.id, brandName: row.brandName, balanceMilli: 7_500, ledgerSumMilli: 7_500, diffMilli: 0 });
+  assert.equal(typeof row.brandName, 'string');
+
+  // 人为改坏快照，模拟不一致
+  s.h.db.prepare('UPDATE merchant SET balance_milli = balance_milli + 1 WHERE account_id = ?').run(s.m.id);
+  const bad = (await s.inject('GET', '/api/admin/points/reconcile', s.admin)).json();
+  assert.equal(bad.items.find((x) => x.merchantId === s.m.id).diffMilli, 1);
+
+  assert.equal((await s.inject('GET', '/api/admin/points/reconcile', s.m.cookie)).statusCode, 403);
+  assert.equal((await s.inject('GET', '/api/admin/points/reconcile', null)).statusCode, 401);
+});
+
 test('商家只看自己的流水；充值信息可见，xmaxRatio 不出现在任何商家接口', async (t) => {
   const s = await setup();
   t.after(() => s.h.close());
@@ -436,4 +456,61 @@ test('心跳与背景：未绑定也可心跳；2 分钟内在线；总后台设
   await s.inject('PUT', '/api/admin/settings', s.admin, { platformName: '闪裳测试' });
   const cfg = await s.h.app.inject({ method: 'GET', url: '/api/device/config', headers: bearer(dev.token) });
   assert.deepEqual(cfg.json(), { platformName: '闪裳测试', logoUrl: '', background: 'white', tryonMaxMinutes: 5, idleMinutes: 4 });
+});
+
+test('积分流水导出：管理员 200 + 附件头、写审计；商家 403', async (t) => {
+  const s = await setup();
+  t.after(() => s.h.close());
+  await s.adjust(s.m.id, 'add', 100, '导出测试');
+
+  const r = await s.inject('GET', `/api/admin/points/ledger/export?merchantId=${s.m.id}&type=ADMIN_ADD`, s.admin);
+  assert.equal(r.statusCode, 200, r.body);
+  assert.match(r.headers['content-disposition'] ?? '', /^attachment; filename=/);
+  assert.match(r.body, /<Workbook/);
+  assert.match(r.body, /导出测试/);
+  const logged = s.h.db.prepare("SELECT COUNT(*) FROM audit_log WHERE action = 'points.ledger_export'").pluck().get();
+  assert.equal(logged, 1);
+
+  assert.equal((await s.inject('GET', '/api/admin/points/ledger/export', s.m.cookie)).statusCode, 403);
+});
+
+test('商家流水导出：200 + 附件头，只含自己的流水，type 筛选生效；未登录 401', async (t) => {
+  const s = await setup();
+  t.after(() => s.h.close());
+  const other = await registerMerchant(s.h.app, { username: 'shop02', brandName: '别家' });
+  await approve(s.h.app, s.admin, other.id);
+  await s.adjust(s.m.id, 'add', 50, '本店加分');
+  await s.adjust(s.m.id, 'deduct', 5, '本店扣分');
+  await s.adjust(other.id, 'add', 30, '别家专用备注');
+
+  const r = await s.inject('GET', '/api/merchant/points/ledger/export', s.m.cookie);
+  assert.equal(r.statusCode, 200, r.body);
+  assert.match(r.headers['content-disposition'] ?? '', /^attachment; filename=/);
+  assert.match(r.body, /<Workbook/);
+  assert.match(r.body, /本店加分/);
+  assert.match(r.body, /本店扣分/);
+  assert.ok(!r.body.includes('别家专用备注'), '不应包含其他商家的流水');
+
+  const onlyAdd = await s.inject('GET', '/api/merchant/points/ledger/export?type=ADMIN_ADD', s.m.cookie);
+  assert.equal(onlyAdd.statusCode, 200);
+  assert.match(onlyAdd.body, /本店加分/);
+  assert.ok(!onlyAdd.body.includes('本店扣分'));
+
+  // 不接受前端传 merchantId
+  assert.equal((await s.inject('GET', `/api/merchant/points/ledger/export?merchantId=${other.id}`, s.m.cookie)).statusCode, 400);
+  assert.equal((await s.inject('GET', '/api/merchant/points/ledger/export', null)).statusCode, 401);
+});
+
+test('商家流水列表按 type 筛选：只返回该类型，非法 type 400', async (t) => {
+  const s = await setup();
+  t.after(() => s.h.close());
+  await s.adjust(s.m.id, 'add', 50, '加');
+  await s.adjust(s.m.id, 'deduct', 5, '扣');
+
+  const add = (await s.inject('GET', '/api/merchant/points/ledger?type=ADMIN_ADD', s.m.cookie)).json();
+  assert.equal(add.total, 1);
+  assert.deepEqual(add.items.map((x) => x.type), ['ADMIN_ADD']);
+  const all = (await s.inject('GET', '/api/merchant/points/ledger', s.m.cookie)).json();
+  assert.equal(all.total, 2);
+  assert.equal((await s.inject('GET', '/api/merchant/points/ledger?type=BAD', s.m.cookie)).statusCode, 400);
 });

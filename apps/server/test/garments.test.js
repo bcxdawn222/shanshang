@@ -198,6 +198,25 @@ test('管理员提前通过立即上架；驳回后设备看不到，商家能�
   assert.equal(deny.statusCode, 403, '商家不能审核');
 });
 
+test('批量审核：逐条处理，非法 id 进 failed；驳回要原因；商家不能调用', async (t) => {
+  const { h, admin, m, upload } = await setup();
+  t.after(() => h.close());
+  const a = (await upload({ title: 'A' })).json().garment;
+  const b = (await upload({ title: 'B' })).json().garment;
+  const batch = (cookie, payload) => h.app.inject({ method: 'POST', url: '/api/admin/garments/batch', headers: { cookie }, payload });
+
+  const r = await batch(admin, { ids: [a.id, b.id, 99999], action: 'approve' });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.deepEqual(r.json().ok, [a.id, b.id]);
+  assert.deepEqual(r.json().failed, [{ id: 99999, message: '服饰不存在' }]);
+  const audits = h.db.prepare("SELECT COUNT(*) FROM audit_log WHERE action = 'garment.approve'").pluck().get();
+  assert.equal(audits, 2, '每条成功各写一条审计');
+
+  assert.equal((await batch(admin, { ids: [a.id], action: 'reject' })).statusCode, 400, '批量驳回也要填原因');
+  assert.equal((await batch(admin, { ids: [a.id], action: 'approve', extra: 1 })).statusCode, 400);
+  assert.equal((await batch(m.cookie, { ids: [a.id], action: 'offline' })).statusCode, 403, '商家不能批量审核');
+});
+
 test('商家下架可自己恢复；平台下架只能管理员恢复', async (t) => {
   const { h, admin, m, upload } = await setup();
   t.after(() => h.close());
@@ -276,4 +295,19 @@ test('超过 10MB 的图片被拒', async (t) => {
   const r = await upload({}, { data: big });
   assert.equal(r.statusCode, 413);
   assert.equal(h.db.prepare('SELECT COUNT(*) FROM garment').pluck().get(), 0);
+});
+
+test('服饰批量：skipped 返回跳过原因 + 商家调用 403', async (t) => {
+  const { h, admin, m, upload } = await setup();
+  t.after(() => h.close());
+  const a = (await upload({ title: 'A' })).json().garment;
+  const b = (await upload({ title: 'B' })).json().garment;
+  const batch = (cookie, payload) => h.app.inject({ method: 'POST', url: '/api/admin/garments/batch', headers: { cookie }, payload });
+  assert.equal((await batch(admin, { ids: [b.id], action: 'offline' })).statusCode, 200);
+
+  const r = await batch(admin, { ids: [a.id, b.id], action: 'reject', note: '图片模糊' });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.deepEqual(r.json().ok, [a.id]);
+  assert.deepEqual(r.json().skipped, [{ id: b.id, reason: '当前状态不能驳回' }]);
+  assert.equal((await batch(m.cookie, { ids: [a.id], action: 'approve' })).statusCode, 403);
 });

@@ -82,7 +82,8 @@
 
 <script setup>
 import { ElMessage } from 'element-plus';
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { api, apiDownload } from '../api.js';
 import { fmtDuration } from '../store.js';
 import StatsChart from './StatsChart.vue';
@@ -111,7 +112,13 @@ function shanghaiDay(offset = 0) {
 }
 
 const range = ref([shanghaiDay(29), shanghaiDay(0)]);
-const filter = reactive({ merchantId: '', deviceId: '' });
+// ACC-07：从商家列表“数据”跳来时带 ?merchantId=，作为初始商家筛选（仅总后台）
+const route = useRoute();
+function queryMerchantId() {
+  const id = Number(route.query.merchantId);
+  return props.admin && Number.isInteger(id) && id > 0 ? id : '';
+}
+const filter = reactive({ merchantId: queryMerchantId(), deviceId: '' });
 const metric = ref('tryonCount');
 const loading = ref(false);
 const exporting = ref(false);
@@ -166,6 +173,19 @@ async function onExport() {
     exporting.value = false;
   }
 }
+
+// 已在统计页时再次带不同 merchantId 进入（组件复用），同步筛选并重新加载；离开本页时不触发
+const statsPath = route.path;
+watch(
+  () => route.query.merchantId,
+  () => {
+    if (route.path !== statsPath) return;
+    const id = queryMerchantId();
+    if (id === filter.merchantId) return;
+    filter.merchantId = id;
+    load();
+  },
+);
 
 onMounted(async () => {
   load();

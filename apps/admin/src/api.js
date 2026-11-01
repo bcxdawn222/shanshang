@@ -19,6 +19,18 @@ export class ApiError extends Error {
   }
 }
 
+/*
+ * 会话失效（401）统一处理：由 main.js 注入回调（清账号、跳登录），避免 api.js 反向依赖 router。
+ * 登录、查询当前账号这类接口本来就可能 401，不触发跳转。
+ */
+let unauthorizedHandler = null;
+export function onUnauthorized(fn) {
+  unauthorizedHandler = fn;
+}
+function checkUnauthorized(status, path) {
+  if (status === 401 && unauthorizedHandler && !/^\/?auth\//.test(path)) unauthorizedHandler();
+}
+
 /** 统一请求：带 Cookie，服务端错误格式 { error: { code, message } } */
 export async function api(path, { method = 'GET', body, query } = {}) {
   let url = API_BASE + path.replace(/^\//, '');
@@ -42,6 +54,7 @@ export async function api(path, { method = 'GET', body, query } = {}) {
   }
   const data = await res.json().catch(() => null);
   if (!res.ok) {
+    checkUnauthorized(res.status, path);
     throw new ApiError(res.status, data?.error?.code ?? 'HTTP_ERROR', data?.error?.message ?? `请求失败（${res.status}）`);
   }
   return data;
@@ -64,6 +77,7 @@ export async function apiDownload(path, { query, filename = 'download' } = {}) {
     throw new ApiError(0, 'NETWORK', '网络异常，请检查连接');
   }
   if (!res.ok) {
+    checkUnauthorized(res.status, path);
     const data = await res.json().catch(() => null);
     throw new ApiError(res.status, data?.error?.code ?? 'HTTP_ERROR', data?.error?.message ?? `请求失败（${res.status}）`);
   }
@@ -101,6 +115,7 @@ export function apiUpload(path, body, { method = 'POST', onProgress, signal } = 
         // 非 JSON（如 nginx 的 413 页面）
       }
       if (xhr.status >= 200 && xhr.status < 300) return resolve(data);
+      checkUnauthorized(xhr.status, path);
       const fallback = xhr.status === 413 ? '文件过大，服务器拒绝接收' : `请求失败（${xhr.status}）`;
       reject(new ApiError(xhr.status, data?.error?.code ?? 'HTTP_ERROR', data?.error?.message ?? fallback));
     };

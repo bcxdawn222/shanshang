@@ -13,6 +13,7 @@ const routes = [
     meta: { role: 'admin' },
     children: [
       { path: '', redirect: '/admin/merchants' },
+      { path: 'dashboard', component: () => import('./views/admin/Dashboard.vue'), meta: { title: '工作台' } },
       { path: 'merchants', component: () => import('./views/admin/Merchants.vue'), meta: { title: '商家管理' } },
       { path: 'garments', component: () => import('./views/admin/Garments.vue'), meta: { title: '服饰审核' } },
       { path: 'dicts', component: () => import('./views/admin/Dicts.vue'), meta: { title: '标签字典' } },
@@ -52,7 +53,7 @@ const routes = [
       { path: 'password', component: () => import('./views/Password.vue'), meta: { title: '修改密码' } },
     ],
   },
-  { path: '/:pathMatch(.*)*', redirect: '/' },
+  { path: '/:pathMatch(.*)*', component: () => import('./views/NotFound.vue'), meta: { title: '页面不存在' } },
 ];
 
 export const router = createRouter({ history: createWebHashHistory(), routes });
@@ -70,3 +71,23 @@ router.beforeEach(async (to) => {
   if (to.meta.guest && account) return account.role === 'admin' ? '/admin' : '/merchant';
   return true;
 });
+
+// 浏览器标签页标题跟随页面
+const GUEST_TITLE = { '/admin/login': '总后台登录', '/merchant/login': '商家登录', '/merchant/register': '商家注册' };
+router.afterEach((to) => {
+  const page = to.meta.title || GUEST_TITLE[to.path];
+  const site = `${store.settings.platformName} 后台`;
+  document.title = page ? `${page} - ${site}` : site;
+});
+
+// 发版后旧页面的懒加载 chunk 已被删除：整页刷新一次拿新版本（用 sessionStorage 防止死循环）
+const RELOAD_KEY = 'sl_chunk_reload';
+router.onError((err, to) => {
+  const msg = String(err?.message ?? '');
+  if (!/dynamically imported module|Importing a module script failed|Failed to fetch/i.test(msg)) return;
+  if (sessionStorage.getItem(RELOAD_KEY)) return;
+  sessionStorage.setItem(RELOAD_KEY, '1');
+  location.hash = to.fullPath;
+  location.reload();
+});
+router.afterEach(() => sessionStorage.removeItem(RELOAD_KEY));

@@ -47,10 +47,18 @@
       <template #header>
         <div class="page-head" style="margin: 0">
           <span>积分流水</span>
-          <el-button size="small" @click="refresh">刷新</el-button>
+          <div>
+            <el-select v-model="lType" size="small" placeholder="全部类型" clearable style="width: 130px; margin-right: 8px" @change="onType">
+              <el-option label="全部" value="" />
+              <el-option v-for="(label, key) in LEDGER_TYPE_TEXT" :key="key" :label="label" :value="key" />
+            </el-select>
+            <el-button size="small" :loading="lExporting" @click="exportLedger">导出</el-button>
+            <el-button size="small" @click="refresh">刷新</el-button>
+          </div>
         </div>
       </template>
-      <el-table v-loading="lLoading" :data="ledger" border stripe empty-text="暂无流水">
+      <LoadError v-if="lError" :message="lError" :loading="lLoading" @retry="loadLedger" />
+      <el-table v-else v-loading="lLoading" :data="ledger" border stripe empty-text="暂无流水">
         <el-table-column label="时间" width="150">
           <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
         </el-table-column>
@@ -78,6 +86,7 @@
         </el-table-column>
       </el-table>
       <el-pagination
+        v-if="!lError"
         v-model:current-page="page"
         v-model:page-size="pageSize"
         class="pager"
@@ -95,7 +104,8 @@
 <script setup>
 import { ElMessage } from 'element-plus';
 import { onMounted, ref } from 'vue';
-import { api, mediaUrl } from '../../api.js';
+import { api, apiDownload, mediaUrl } from '../../api.js';
+import LoadError from '../../components/LoadError.vue';
 import { LEDGER_TYPE_TAG, LEDGER_TYPE_TEXT, fmtDuration, fmtPoints, fmtTime } from '../../store.js';
 
 const info = ref({ balance: 0, usageMs: 0, hideThreshold: 5, hidden: false });
@@ -107,6 +117,10 @@ const total = ref(0);
 const page = ref(1);
 const pageSize = ref(20);
 const lLoading = ref(false);
+// 流水加载失败的原因；非空时表格位置显示 LoadError
+const lError = ref('');
+// 流水类型筛选：'' 为全部
+const lType = ref('');
 
 async function loadInfo() {
   loading.value = true;
@@ -124,11 +138,14 @@ async function loadInfo() {
 async function loadLedger() {
   lLoading.value = true;
   try {
-    const res = await api('merchant/points/ledger', { query: { page: page.value, pageSize: pageSize.value } });
+    const query = { page: page.value, pageSize: pageSize.value };
+    if (lType.value) query.type = lType.value;
+    const res = await api('merchant/points/ledger', { query });
     ledger.value = res.items;
     total.value = res.total;
+    lError.value = '';
   } catch (e) {
-    ElMessage.error(e.message);
+    lError.value = e.message || '加载失败';
   } finally {
     lLoading.value = false;
   }
@@ -139,9 +156,30 @@ function onSize() {
   loadLedger();
 }
 
+// 类型筛选变化：回到第 1 页重新加载
+function onType() {
+  page.value = 1;
+  loadLedger();
+}
+
 function refresh() {
   loadInfo();
   loadLedger();
+}
+
+// 导出自己的全部流水（不分页，服务端最多 10000 行）；loading 期间按钮不可再点
+const lExporting = ref(false);
+async function exportLedger() {
+  if (lExporting.value) return;
+  lExporting.value = true;
+  try {
+    // 带上当前类型筛选；空值由 apiDownload 过滤掉
+    await apiDownload('merchant/points/ledger/export', { query: { type: lType.value }, filename: '积分流水.xls' });
+  } catch (e) {
+    ElMessage.error(e.message);
+  } finally {
+    lExporting.value = false;
+  }
 }
 
 onMounted(refresh);

@@ -20,38 +20,62 @@
           <el-button size="small" @click="load">刷新</el-button>
         </div>
       </template>
-      <el-empty v-if="!loading && !items.length" description="暂无留言" />
-      <div v-loading="loading">
-        <div v-for="f in items" :key="f.id" class="item">
-          <div class="meta">
-            <el-tag :type="FEEDBACK_STATUS_TAG[f.status]" size="small">{{ FEEDBACK_STATUS_TEXT[f.status] }}</el-tag>
-            <span class="muted">{{ fmtTime(f.createdAt) }}</span>
-          </div>
-          <div class="content">{{ f.content }}</div>
-          <div v-if="f.status === 'replied'" class="reply">
-            <div class="muted">平台回复 · {{ fmtTime(f.repliedAt) }}</div>
-            <div class="content">{{ f.reply }}</div>
-          </div>
+      <!-- 状态筛选、关键字（留言 / 回复）都走服务端（全量搜索 + 分页） -->
+      <div class="page-head">
+        <el-radio-group v-model="status" @change="onStatusChange">
+          <el-radio-button value="">全部</el-radio-button>
+          <el-radio-button value="pending">待处理</el-radio-button>
+          <el-radio-button value="replied">已回复</el-radio-button>
+        </el-radio-group>
+        <div class="head-actions">
+          <el-input
+            v-model="keyword"
+            class="search"
+            clearable
+            :prefix-icon="Search"
+            placeholder="搜索留言 / 回复内容"
+            aria-label="搜索留言 / 回复内容"
+          />
         </div>
       </div>
-      <el-pagination
-        v-if="total > pageSize"
-        v-model:current-page="page"
-        class="pager"
-        background
-        layout="total, prev, pager, next"
-        :page-size="pageSize"
-        :total="total"
-        @current-change="load"
-      />
+      <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
+      <template v-else>
+        <el-empty v-if="!loading && !items.length" :description="emptyText(status ? '该状态下暂无留言' : '暂无留言')" />
+        <div v-loading="loading">
+          <div v-for="f in items" :key="f.id" class="item">
+            <div class="meta">
+              <el-tag :type="FEEDBACK_STATUS_TAG[f.status]" size="small">{{ FEEDBACK_STATUS_TEXT[f.status] }}</el-tag>
+              <span class="muted">{{ fmtTime(f.createdAt) }}</span>
+            </div>
+            <div class="content">{{ f.content }}</div>
+            <div v-if="f.status === 'replied'" class="reply">
+              <div class="muted">平台回复 · {{ fmtTime(f.repliedAt) }}</div>
+              <div class="content">{{ f.reply }}</div>
+            </div>
+          </div>
+        </div>
+        <el-pagination
+          v-if="total > pageSize"
+          v-model:current-page="page"
+          class="pager"
+          background
+          layout="total, prev, pager, next"
+          :page-size="pageSize"
+          :total="total"
+          @current-change="load"
+        />
+      </template>
     </el-card>
   </div>
 </template>
 
 <script setup>
+import { Search } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
-import { onMounted, ref } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '../../api.js';
+import LoadError from '../../components/LoadError.vue';
+import { useListQuery } from '../../composables/useListQuery.js';
 import { FEEDBACK_STATUS_TAG, FEEDBACK_STATUS_TEXT, fmtTime } from '../../store.js';
 
 const content = ref('');
@@ -61,18 +85,45 @@ const total = ref(0);
 const page = ref(1);
 const pageSize = 20;
 const loading = ref(false);
+// 列表加载失败的原因；非空时列表位置显示 LoadError
+const loadError = ref('');
+const status = ref('');
+// 列表是服务端分页：关键字（留言、回复）和 status 都由服务端筛选；
+// useListQuery 只负责与 URL 同步，须在首次 load 前恢复；列表直接用服务端返回的 items
+const { keyword, emptyText } = useListQuery(items, ['content', 'reply'], {
+  status: { ref: status, values: ['', 'pending', 'replied'] },
+});
+
+// 关键字防抖 300ms 后回到第 1 页重新请求
+let kwTimer = null;
+watch(keyword, () => {
+  clearTimeout(kwTimer);
+  kwTimer = setTimeout(onStatusChange, 300);
+});
+onBeforeUnmount(() => clearTimeout(kwTimer));
 
 async function load() {
   loading.value = true;
   try {
-    const res = await api('merchant/feedback', { query: { page: page.value, pageSize } });
+    const query = { page: page.value, pageSize };
+    if (status.value) query.status = status.value;
+    const kw = keyword.value.trim().slice(0, 50);
+    if (kw) query.keyword = kw;
+    const res = await api('merchant/feedback', { query });
     items.value = res.items;
     total.value = res.total;
+    loadError.value = '';
   } catch (e) {
-    ElMessage.error(e.message);
+    loadError.value = e.message || '加载失败';
   } finally {
     loading.value = false;
   }
+}
+
+// 切换状态或关键字：回到第一页
+function onStatusChange() {
+  page.value = 1;
+  load();
 }
 
 async function submit() {
@@ -130,5 +181,20 @@ onMounted(load);
 .pager {
   margin-top: 16px;
   justify-content: flex-end;
+}
+.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.search {
+  width: 240px;
+}
+@media (max-width: 768px) {
+  .head-actions,
+  .search {
+    width: 100%;
+  }
 }
 </style>

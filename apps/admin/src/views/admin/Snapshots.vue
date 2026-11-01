@@ -10,11 +10,22 @@
           <el-radio-button v-for="(label, key) in SNAPSHOT_STATE_TEXT" :key="key" :value="key">{{ label }}</el-radio-button>
         </el-radio-group>
       </div>
-      <el-button @click="load">刷新</el-button>
+      <div class="head-actions">
+        <!-- 关键字、商家、状态筛选都走服务端（全量搜索） -->
+        <el-input
+          v-model="keyword"
+          class="search"
+          clearable
+          :prefix-icon="Search"
+          placeholder="短码 / 商家 / 服饰 / 设备"
+          aria-label="短码 / 商家 / 服饰 / 设备"
+        />
+        <el-button @click="load">刷新</el-button>
+      </div>
     </div>
 
     <!-- 只读，用于排查（接口约定 Phase 5 §6） -->
-    <el-table v-loading="loading" :data="items" border stripe empty-text="暂无快照">
+    <el-table v-loading="loading" :data="items" border stripe :empty-text="emptyText('暂无快照')">
       <el-table-column label="生成时间" width="150">
         <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
       </el-table-column>
@@ -62,9 +73,11 @@
 </template>
 
 <script setup>
+import { Search } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
-import { onMounted, reactive, ref } from 'vue';
+import { onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from 'vue';
 import { api } from '../../api.js';
+import { useListQuery } from '../../composables/useListQuery.js';
 import { SNAPSHOT_STATE_TAG, SNAPSHOT_STATE_TEXT, fmtTime } from '../../store.js';
 
 const merchants = ref([]);
@@ -72,11 +85,24 @@ const items = ref([]);
 const total = ref(0);
 const loading = ref(false);
 const filter = reactive({ merchantId: '', state: '', page: 1, pageSize: 20 });
+// 列表是服务端分页：关键字（短码、商家、服饰、设备）和 state 都由服务端筛选；
+// useListQuery 只负责与 URL 同步（关键字在 query.q），须在首次 load 前恢复；表格直接用服务端返回的 items
+const { keyword, emptyText } = useListQuery(items, ['code', 'brandName', 'garmentTitle', 'deviceName'], {
+  state: { ref: toRef(filter, 'state'), values: ['', ...Object.keys(SNAPSHOT_STATE_TEXT)] },
+});
+
+// 关键字防抖 300ms 后回到第 1 页重新请求
+let kwTimer = null;
+watch(keyword, () => {
+  clearTimeout(kwTimer);
+  kwTimer = setTimeout(search, 300);
+});
+onBeforeUnmount(() => clearTimeout(kwTimer));
 
 async function load() {
   loading.value = true;
   try {
-    const res = await api('admin/snapshots', { query: { ...filter } });
+    const res = await api('admin/snapshots', { query: { ...filter, keyword: keyword.value.trim().slice(0, 50) } });
     items.value = res.items;
     total.value = res.total;
   } catch (e) {
@@ -101,8 +127,24 @@ onMounted(async () => {
 <style scoped>
 .filters {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
+}
+.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.search {
+  width: 240px;
+}
+@media (max-width: 768px) {
+  .head-actions,
+  .search {
+    width: 100%;
+  }
 }
 .pager {
   margin-top: 16px;

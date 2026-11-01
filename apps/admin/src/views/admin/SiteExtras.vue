@@ -1,14 +1,14 @@
 <template>
   <el-card v-loading="loading" shadow="never">
-    <el-form :model="form" label-width="110px" @submit.prevent="save">
+    <el-form ref="formRef" :model="form" :rules="rules" label-width="110px" @submit.prevent="save">
       <el-row :gutter="24">
         <el-col :xs="24" :md="12" :lg="8">
-          <el-form-item label="联系电话">
+          <el-form-item label="联系电话" prop="contactPhone">
             <el-input v-model.trim="form.contactPhone" maxlength="50" placeholder="商家在“联系我们”页看到" />
           </el-form-item>
         </el-col>
         <el-col :xs="24" :md="12" :lg="16">
-          <el-form-item label="地址">
+          <el-form-item label="地址" prop="contactAddress">
             <el-input v-model.trim="form.contactAddress" maxlength="200" show-word-limit />
           </el-form-item>
         </el-col>
@@ -59,6 +59,7 @@
 import { ElMessage } from 'element-plus';
 import { onMounted, reactive, ref } from 'vue';
 import { api, apiUpload, mediaUrl } from '../../api.js';
+import { useDirtyGuard } from '../../composables/useDirtyGuard.js';
 
 const QRS = [
   { kind: 'wechat', field: 'wechatQrUrl', label: '微信二维码', tip: '显示在商家“联系我们”页' },
@@ -71,6 +72,14 @@ const loading = ref(false);
 const saving = ref(false);
 const uploading = ref('');
 const inputs = {};
+const formRef = ref();
+// 与服务端 admin/site-extras 的 schema 一致：电话 50 字、地址 200 字以内，均可留空
+const rules = {
+  contactPhone: [{ max: 50, message: '联系电话最多 50 字', trigger: 'blur' }],
+  contactAddress: [{ max: 200, message: '地址最多 200 字', trigger: 'blur' }],
+};
+
+const { markClean } = useDirtyGuard(() => form);
 
 function apply(data) {
   info.value = data;
@@ -82,6 +91,7 @@ onMounted(async () => {
   loading.value = true;
   try {
     apply(await api('admin/site-extras'));
+    markClean();
   } catch (e) {
     ElMessage.error(e.message);
   } finally {
@@ -90,9 +100,11 @@ onMounted(async () => {
 });
 
 async function save() {
+  if (!(await formRef.value.validate().catch(() => false))) return;
   saving.value = true;
   try {
     apply(await api('admin/site-extras', { method: 'PUT', body: { ...form } }));
+    markClean();
     ElMessage.success('已保存');
   } catch (e) {
     ElMessage.error(e.message);

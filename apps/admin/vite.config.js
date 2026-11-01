@@ -5,6 +5,20 @@ import { defineConfig } from 'vite';
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? process.env.ADMIN_BASE || '/sl/admin/' : '/',
   plugins: [vue()],
+  build: {
+    rolldownOptions: {
+      output: {
+        // vendor 单独成 chunk，业务代码变动时不影响其长期缓存。
+        // vue 组优先级更高：element-plus 组会递归带上依赖，先把 vue 系拿走，避免被并进 element-plus
+        codeSplitting: {
+          groups: [
+            { name: 'vue-vendor', test: /node_modules[\\/](vue|@vue|vue-router)[\\/]/, priority: 20 },
+            { name: 'element-plus', test: /node_modules[\\/](element-plus|@element-plus)[\\/]/, priority: 10 },
+          ],
+        },
+      },
+    },
+  },
   server: {
     host: '127.0.0.1',
     port: 5180,

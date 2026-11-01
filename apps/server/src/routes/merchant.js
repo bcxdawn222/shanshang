@@ -1,6 +1,13 @@
 import { getAccountView } from '../lib/accounts.js';
 import { requireAccount } from '../lib/guards.js';
-import { getPointsConfig, merchantPoints, queryLedger } from '../lib/points.js';
+import { LEDGER_TYPES, getPointsConfig, merchantPoints, queryLedger, toPoints } from '../lib/points.js';
+import { sendWorkbook, shanghaiDay, spreadsheetXml } from '../lib/stats.js';
+
+// 与 adminPoints.js 的流水导出同口径；不导出 Xmax 相关字段
+const LEDGER_EXPORT_MAX = 10_000;
+const LEDGER_TYPE_TEXT = { ADMIN_ADD: '平台加积分', ADMIN_DEDUCT: '平台扣积分', TRYON_CONSUME: '试穿消耗', REFUND: '退还' };
+// 毫秒时间戳 → 北京时间 YYYY-MM-DD HH:mm:ss
+const shanghaiTime = (ms) => new Date(ms + 8 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
 
 const profileBody = {
   type: 'object',
@@ -56,13 +63,60 @@ export default async function merchantRoutes(app, { ctx }) {
           properties: {
             page: { type: 'integer', minimum: 1, default: 1 },
             pageSize: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
+            // 可选：按流水类型筛选
+            type: { type: 'string', enum: LEDGER_TYPES },
           },
         },
       },
     },
     async (request) => {
-      const { page, pageSize } = request.query;
-      return queryLedger(db, { merchantId: request.account.id, page, pageSize });
+      const { page, pageSize, type = null } = request.query;
+      return queryLedger(db, { merchantId: request.account.id, type, page, pageSize });
+    },
+  );
+
+  // 导出自己的积分流水（.xls）：只按登录态商家 id 查，可按 type 筛选，新的在前，最多 LEDGER_EXPORT_MAX 行
+  app.get(
+    '/merchant/points/ledger/export',
+    {
+      ...approved,
+      schema: {
+        querystring: {
+          type: 'object',
+          additionalProperties: false,
+          properties: { type: { type: 'string', enum: LEDGER_TYPES } },
+        },
+      },
+    },
+    async (request, reply) => {
+      const { type = null } = request.query;
+      const rows = db
+        .prepare(
+          `SELECT l.*, g.title AS garment_title
+             FROM point_ledger l
+             LEFT JOIN garment g ON g.id = l.garment_id
+            WHERE l.merchant_id = @merchantId AND (@type IS NULL OR l.type = @type)
+            ORDER BY l.id DESC LIMIT @limit`,
+        )
+        .all({ merchantId: request.account.id, type, limit: LEDGER_EXPORT_MAX });
+      const xml = spreadsheetXml([
+        {
+          name: '积分流水',
+          header: ['ID', '时间（北京时间）', '类型', '变动积分', '变动后余额', '服饰 ID', '服饰', '时长（秒）', '备注'],
+          rows: rows.map((r) => [
+            r.id,
+            shanghaiTime(r.created_at),
+            LEDGER_TYPE_TEXT[r.type] ?? r.type,
+            toPoints(r.amount_milli),
+            toPoints(r.balance_after_milli),
+            r.garment_id ?? '',
+            r.garment_title ?? '',
+            r.duration_ms ? Math.round(r.duration_ms / 1000) : '',
+            r.note ?? '',
+          ]),
+        },
+      ]);
+      return sendWorkbook(reply, xml, `积分流水_${shanghaiDay(now())}.xls`);
     },
   );
 

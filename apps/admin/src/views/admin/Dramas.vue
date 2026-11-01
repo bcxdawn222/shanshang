@@ -2,13 +2,22 @@
   <div>
     <div class="page-head">
       <span class="muted">设备“热播短剧同款”只展示已启用的专题，以及其中设备可见的服饰；排序数字小的在前</span>
-      <div>
+      <div class="head-actions">
+        <el-input
+          v-model="keyword"
+          class="search"
+          clearable
+          :prefix-icon="Search"
+          placeholder="剧名 / 同款服饰"
+          aria-label="剧名 / 同款服饰"
+        />
         <el-button @click="load">刷新</el-button>
         <el-button type="primary" @click="openCreate">新建专题</el-button>
       </div>
     </div>
 
-    <el-table v-loading="loading" :data="items" border stripe empty-text="暂无专题">
+    <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
+    <el-table v-else v-loading="loading" :data="filtered" border stripe :empty-text="emptyText('暂无专题')">
       <el-table-column label="海报" width="100">
         <template #default="{ row }">
           <el-image
@@ -16,6 +25,7 @@
             :src="mediaUrl(row.posterUrl)"
             :preview-src-list="[mediaUrl(row.posterUrl)]"
             preview-teleported
+            loading="lazy"
             fit="cover"
             class="poster"
             :alt="row.title"
@@ -29,7 +39,7 @@
           <span class="muted" style="margin-left: 8px">{{ garmentNames(row.garmentIds) }}</span>
         </template>
       </el-table-column>
-      <el-table-column prop="sort" label="排序" width="80" align="center" />
+      <el-table-column prop="sort" label="排序" width="90" align="center" sortable />
       <el-table-column label="状态" width="90" align="center">
         <template #default="{ row }">
           <el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? '启用' : '停用' }}</el-tag>
@@ -52,7 +62,7 @@
           <div class="file-box">
             <input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp" aria-label="海报图片" @change="onFile" />
             <div class="muted">JPG / PNG / WebP，不超过 10MB{{ dialog.id ? '；不选则保留原海报' : '' }}</div>
-            <img v-if="preview || dialog.posterUrl" :src="preview || mediaUrl(dialog.posterUrl)" alt="海报预览" class="preview" />
+            <img v-if="preview || dialog.posterUrl" :src="preview || mediaUrl(dialog.posterUrl)" alt="海报预览" class="preview" loading="lazy" decoding="async" />
           </div>
         </el-form-item>
         <el-form-item label="同款服饰" prop="garmentIds">
@@ -67,7 +77,7 @@
           >
             <el-option v-for="g in garmentOptions" :key="g.id" :label="g.label" :value="g.id">
               <div class="opt">
-                <img v-if="g.imagePath" :src="mediaUrl(g.imagePath)" alt="" class="opt-img" />
+                <img v-if="g.imagePath" :src="mediaUrl(g.imagePath)" alt="" class="opt-img" loading="lazy" decoding="async" />
                 <span>{{ g.label }}</span>
               </div>
             </el-option>
@@ -91,12 +101,19 @@
 </template>
 
 <script setup>
+import { Search } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { computed, onMounted, reactive, ref } from 'vue';
 import { api, mediaUrl } from '../../api.js';
+import LoadError from '../../components/LoadError.vue';
+import { useListQuery } from '../../composables/useListQuery.js';
 
 const items = ref([]);
+// 本地搜索；关键字同步到 URL（同款服饰按名称匹配，garmentNames 在下方定义，调用时已就绪）
+const { keyword, filtered, emptyText } = useListQuery(items, ['title', (r) => garmentNames(r.garmentIds)]);
 const loading = ref(false);
+// 列表加载失败的原因；非空时表格位置显示 LoadError
+const loadError = ref('');
 
 // ---- 可选服饰（已上架） ----
 const garments = ref([]);
@@ -134,8 +151,9 @@ async function load() {
   loading.value = true;
   try {
     items.value = (await api('admin/dramas')).items;
+    loadError.value = '';
   } catch (e) {
-    ElMessage.error(e.message);
+    loadError.value = e.message || '加载失败';
   } finally {
     loading.value = false;
   }
@@ -245,6 +263,21 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.search {
+  width: 240px;
+}
+@media (max-width: 768px) {
+  .head-actions,
+  .search {
+    width: 100%;
+  }
+}
 .poster {
   width: 60px;
   height: 80px;

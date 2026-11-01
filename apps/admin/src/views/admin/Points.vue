@@ -5,9 +5,21 @@
       <el-tab-pane label="商家余额" name="balances">
         <div class="page-head">
           <span class="muted">余额低于隐藏阈值（{{ fmtPoints(config.hideThreshold) }} 积分）的商家，其服饰不在设备展示</span>
-          <el-button @click="loadMerchants">刷新</el-button>
+          <div class="head-actions">
+            <el-input
+              v-model="keyword"
+              class="search"
+              clearable
+              :prefix-icon="Search"
+              placeholder="品牌名 / 用户名"
+              aria-label="品牌名 / 用户名"
+            />
+            <el-button :loading="recon.loading" @click="openReconcile">对账</el-button>
+            <el-button @click="loadMerchants">刷新</el-button>
+          </div>
         </div>
-        <el-table v-loading="mLoading" :data="merchants" border stripe empty-text="暂无商家">
+        <LoadError v-if="mLoadError" :message="mLoadError" :loading="mLoading" @retry="loadMerchants" />
+        <el-table v-else v-loading="mLoading" :data="filtered" border stripe :empty-text="emptyText('暂无商家')">
           <el-table-column prop="username" label="用户名" min-width="110" />
           <el-table-column prop="brandName" label="品牌" min-width="130" />
           <el-table-column label="状态" width="90" align="center">
@@ -15,7 +27,7 @@
               <el-tag :type="STATUS_TAG[row.status]">{{ STATUS_TEXT[row.status] || row.status }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="余额（积分）" width="130" align="right">
+          <el-table-column prop="balance" label="余额（积分）" width="130" align="right" sortable>
             <template #default="{ row }">
               <span :class="{ danger: row.balance < 0 }">{{ fmtPoints(row.balance) }}</span>
             </template>
@@ -50,7 +62,10 @@
               <el-option v-for="(label, key) in LEDGER_TYPE_TEXT" :key="key" :label="label" :value="key" />
             </el-select>
           </div>
-          <el-button @click="loadLedger">刷新</el-button>
+          <div>
+            <el-button @click="loadLedger">刷新</el-button>
+            <el-button :loading="lExporting" @click="exportLedger">导出</el-button>
+          </div>
         </div>
         <el-table v-loading="lLoading" :data="ledger" border stripe empty-text="暂无流水">
           <el-table-column label="时间" width="150">
@@ -197,13 +212,63 @@
         <el-button :type="adjust.form.type === 'add' ? 'primary' : 'warning'" :loading="adjust.saving" @click="submitAdjust">确定</el-button>
       </template>
     </el-dialog>
+
+    <!-- PT-06 积分对账：余额快照 vs 流水之和 -->
+    <el-dialog v-model="recon.open" title="积分对账" width="680px">
+      <el-alert
+        v-if="!recon.loading && reconBad === 0"
+        type="success"
+        :closable="false"
+        show-icon
+        title="账目一致"
+        style="margin-bottom: 12px"
+      />
+      <el-alert
+        v-else-if="!recon.loading"
+        type="error"
+        :closable="false"
+        show-icon
+        :title="`有 ${reconBad} 个商家余额与流水不一致`"
+        style="margin-bottom: 12px"
+      />
+      <el-table v-loading="recon.loading" :data="recon.items" border max-height="420" :row-class-name="reconRowClass" empty-text="暂无商家">
+        <el-table-column label="商家" min-width="140" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.brandName || `商家 #${row.merchantId}` }}</template>
+        </el-table-column>
+        <el-table-column label="余额快照" width="110" align="right">
+          <template #default="{ row }">{{ fmtPoints(row.balanceMilli / 1000) }}</template>
+        </el-table-column>
+        <el-table-column label="流水之和" width="110" align="right">
+          <template #default="{ row }">{{ fmtPoints(row.ledgerSumMilli / 1000) }}</template>
+        </el-table-column>
+        <el-table-column label="差异（毫积分）" width="120" align="right">
+          <template #default="{ row }">
+            <span :class="{ danger: row.diffMilli !== 0 }">{{ row.diffMilli }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="结果" width="90" align="center">
+          <template #default="{ row }">
+            <el-tag v-if="row.diffMilli !== 0" type="danger">不一致</el-tag>
+            <el-tag v-else type="success">一致</el-tag>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button :loading="recon.loading" @click="loadReconcile">重新对账</el-button>
+        <el-button type="primary" @click="recon.open = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup>
+import { Search } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
-import { onMounted, reactive, ref } from 'vue';
-import { api, mediaUrl } from '../../api.js';
+import { computed, onMounted, reactive, ref } from 'vue';
+import { api, apiDownload, mediaUrl } from '../../api.js';
+import LoadError from '../../components/LoadError.vue';
+import { useDirtyGuard } from '../../composables/useDirtyGuard.js';
+import { useListQuery } from '../../composables/useListQuery.js';
 import {
   LEDGER_TYPE_TAG,
   LEDGER_TYPE_TEXT,
@@ -219,16 +284,45 @@ const tab = ref('balances');
 // ---- 商家余额 ----
 const merchants = ref([]);
 const mLoading = ref(false);
+// 余额表本地搜索（品牌名 / 用户名），关键字同步到 URL；流水页的商家下拉仍用全量 merchants
+const { keyword, filtered, emptyText } = useListQuery(merchants, ['brandName', 'username']);
+// 余额列表加载失败的原因；非空时表格位置显示 LoadError
+const mLoadError = ref('');
 
 async function loadMerchants() {
   mLoading.value = true;
   try {
     merchants.value = (await api('admin/points/merchants')).items;
+    mLoadError.value = '';
   } catch (e) {
-    ElMessage.error(e.message);
+    mLoadError.value = e.message || '加载失败';
   } finally {
     mLoading.value = false;
   }
+}
+
+// ---- 对账（PT-06）----
+const recon = reactive({ open: false, loading: false, items: [] });
+const reconBad = computed(() => recon.items.filter((r) => r.diffMilli !== 0).length);
+const reconRowClass = ({ row }) => (row.diffMilli !== 0 ? 'recon-bad' : '');
+
+async function loadReconcile() {
+  recon.loading = true;
+  try {
+    recon.items = (await api('admin/points/reconcile')).items;
+    return true;
+  } catch (e) {
+    ElMessage.error(e.message);
+    return false;
+  } finally {
+    recon.loading = false;
+  }
+}
+
+async function openReconcile() {
+  if (!(await loadReconcile())) return;
+  recon.open = true;
+  if (reconBad.value === 0) ElMessage.success('账目一致');
 }
 
 // ---- 加/扣积分 ----
@@ -293,6 +387,21 @@ function searchLedger() {
   loadLedger();
 }
 
+// 导出流水：带当前商家 / 类型筛选（不分页，服务端最多 10000 行）；loading 期间按钮不可再点
+const lExporting = ref(false);
+async function exportLedger() {
+  if (lExporting.value) return;
+  lExporting.value = true;
+  try {
+    const { merchantId, type } = filter;
+    await apiDownload('admin/points/ledger/export', { query: { merchantId, type }, filename: '积分流水.xls' });
+  } catch (e) {
+    ElMessage.error(e.message);
+  } finally {
+    lExporting.value = false;
+  }
+}
+
 function viewLedger(row) {
   Object.assign(filter, { merchantId: row.merchantId, type: '', page: 1 });
   tab.value = 'ledger';
@@ -312,9 +421,13 @@ const cfgRules = {
   idleMinutes: [{ required: true, message: '请填写待机进入播放时间', trigger: 'blur' }],
 };
 
+// 积分配置表单的未保存提示；fillConfig 用服务端值覆盖表单，之后即视为已保存
+const { dirty, markClean } = useDirtyGuard(() => cfg);
+
 function fillConfig(c) {
   config.value = c;
   for (const k of Object.keys(cfg)) cfg[k] = c[k] ?? cfg[k];
+  markClean();
 }
 
 async function loadConfig() {
@@ -365,7 +478,8 @@ async function uploadQr(e) {
 
 function onTab(name) {
   if (name === 'ledger' && !ledger.value.length) loadLedger();
-  if (name === 'config') loadConfig();
+  // 有未保存的修改时不重新拉取，免得切 tab 把改动覆盖掉
+  if (name === 'config' && !dirty.value) loadConfig();
 }
 
 onMounted(() => {
@@ -375,6 +489,21 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.search {
+  width: 240px;
+}
+@media (max-width: 768px) {
+  .head-actions,
+  .search {
+    width: 100%;
+  }
+}
 .filters {
   display: flex;
   gap: 12px;
@@ -393,6 +522,10 @@ onMounted(() => {
 }
 .success {
   color: var(--el-color-success);
+}
+/* 对账不一致的行标红；el-table 行在子组件内，需穿透 scoped */
+:deep(.el-table .recon-bad > td.el-table__cell) {
+  background: var(--el-color-danger-light-9);
 }
 .qr {
   display: block;

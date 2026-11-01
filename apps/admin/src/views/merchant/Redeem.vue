@@ -58,6 +58,30 @@
           <el-button size="small" @click="loadRecords">刷新</el-button>
         </div>
       </template>
+      <div class="filters">
+        <el-date-picker
+          v-model="rFilter.range"
+          type="daterange"
+          range-separator="至"
+          start-placeholder="核销开始日期"
+          end-placeholder="核销结束日期"
+          aria-label="按核销日期范围筛选"
+          class="range"
+          @change="onFilter"
+        />
+        <el-input
+          v-model.trim="rFilter.keyword"
+          maxlength="50"
+          clearable
+          placeholder="服饰名关键字"
+          aria-label="按服饰名搜索"
+          class="kw"
+          @keyup.enter="onFilter"
+          @clear="onFilter"
+        />
+        <el-button @click="onFilter">搜索</el-button>
+        <el-button :loading="exporting" @click="onExport">导出</el-button>
+      </div>
       <el-table v-loading="rLoading" :data="records" border stripe empty-text="暂无核销记录">
         <el-table-column label="核销时间" width="150">
           <template #default="{ row }">{{ fmtTime(row.redeemedAt) }}</template>
@@ -87,9 +111,9 @@
 
 <script setup>
 import { ElMessage } from 'element-plus';
-import { onMounted, ref, watch } from 'vue';
+import { onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { api, mediaUrl } from '../../api.js';
+import { api, apiDownload, mediaUrl } from '../../api.js';
 import { SNAPSHOT_STATE_TAG, SNAPSHOT_STATE_TEXT, fmtTime } from '../../store.js';
 
 const route = useRoute();
@@ -153,7 +177,7 @@ async function redeem() {
 async function loadRecords() {
   rLoading.value = true;
   try {
-    const res = await api('merchant/redemptions', { query: { page: page.value, pageSize: pageSize.value } });
+    const res = await api('merchant/redemptions', { query: { page: page.value, pageSize: pageSize.value, ...filterQuery() } });
     records.value = res.items;
     total.value = res.total;
   } catch (e) {
@@ -166,6 +190,36 @@ async function loadRecords() {
 function onSize() {
   page.value = 1;
   loadRecords();
+}
+
+// 筛选：日期范围按本地日的 00:00 ~ 23:59:59.999 转毫秒时间戳；服饰名关键字服务端包含匹配
+const rFilter = reactive({ range: null, keyword: '' });
+function filterQuery() {
+  const [start, end] = rFilter.range ?? [];
+  return {
+    from: start ? new Date(start).setHours(0, 0, 0, 0) : undefined,
+    to: end ? new Date(end).setHours(23, 59, 59, 999) : undefined,
+    keyword: rFilter.keyword || undefined,
+  };
+}
+// 切换筛选回到第 1 页
+function onFilter() {
+  page.value = 1;
+  loadRecords();
+}
+
+// 导出：带当前筛选（不分页，服务端最多 10000 行）；loading 期间按钮不可再点
+const exporting = ref(false);
+async function onExport() {
+  if (exporting.value) return;
+  exporting.value = true;
+  try {
+    await apiDownload('merchant/redemptions/export', { query: filterQuery(), filename: '核销记录.xls' });
+  } catch (e) {
+    ElMessage.error(e.message);
+  } finally {
+    exporting.value = false;
+  }
 }
 
 // 扫码进来：?token=<token> 直接查询（同页再次扫码时 query 变化也会触发）
@@ -232,6 +286,18 @@ onMounted(loadRecords);
   margin-top: 16px;
   justify-content: flex-end;
 }
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.filters .range {
+  max-width: 320px;
+}
+.filters .kw {
+  width: 200px;
+}
 /* 手机扫码打开：图片居中、输入框占满、表格只留关键列 */
 @media (max-width: 768px) {
   /* 手机上短码输入框 / 查询按钮 46px，满足 44px 触控目标（表单内默认只有 42px） */
@@ -250,6 +316,10 @@ onMounted(loadRecords);
   }
   .pager {
     justify-content: center;
+  }
+  .filters .kw {
+    flex: 1;
+    min-width: 160px;
   }
   :deep(.wide-only) {
     display: none;

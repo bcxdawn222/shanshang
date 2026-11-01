@@ -2,13 +2,22 @@
   <div>
     <div class="page-head">
       <span class="muted">图片 JPG / PNG / WebP 不超过 10MB；视频 MP4 / WebM 不超过 200MB。素材需加入“播放列表”才会在设备播放</span>
-      <div>
+      <div class="head-actions">
+        <el-input
+          v-model="keyword"
+          class="search"
+          clearable
+          :prefix-icon="Search"
+          placeholder="名称 / 类型"
+          aria-label="名称 / 类型"
+        />
         <el-button @click="load">刷新</el-button>
         <el-button type="primary" @click="openUpload">上传素材</el-button>
       </div>
     </div>
 
-    <el-table v-loading="loading" :data="items" border stripe empty-text="暂无素材">
+    <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
+    <el-table v-else v-loading="loading" :data="filtered" border stripe :empty-text="emptyText('暂无素材')">
       <el-table-column label="预览" width="200">
         <template #default="{ row }">
           <el-image
@@ -16,6 +25,7 @@
             :src="mediaUrl(row.url)"
             :preview-src-list="[mediaUrl(row.url)]"
             preview-teleported
+            loading="lazy"
             fit="cover"
             class="thumb"
             :alt="row.name"
@@ -29,10 +39,10 @@
         </template>
       </el-table-column>
       <el-table-column prop="name" label="名称" min-width="160" show-overflow-tooltip />
-      <el-table-column label="大小" width="100" align="right">
+      <el-table-column prop="sizeBytes" label="大小" width="100" align="right" sortable>
         <template #default="{ row }">{{ fmtSize(row.sizeBytes) }}</template>
       </el-table-column>
-      <el-table-column label="上传时间" width="150">
+      <el-table-column prop="createdAt" label="上传时间" width="160" sortable>
         <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
       </el-table-column>
       <el-table-column label="操作" width="90" fixed="right">
@@ -58,7 +68,7 @@
               @change="onFile"
             />
             <div v-if="form.file" class="muted">{{ TYPE_TEXT[form.type] }} · {{ fmtSize(form.file.size) }}</div>
-            <img v-if="preview && form.type === 'image'" :src="preview" alt="预览" class="preview" />
+            <img v-if="preview && form.type === 'image'" :src="preview" alt="预览" class="preview" loading="lazy" decoding="async" />
             <video v-else-if="preview" :src="preview" controls muted class="preview" aria-label="视频预览" />
           </div>
         </el-form-item>
@@ -76,9 +86,12 @@
 </template>
 
 <script setup>
+import { Search } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { onMounted, reactive, ref } from 'vue';
 import { api, apiUpload, mediaUrl } from '../../api.js';
+import LoadError from '../../components/LoadError.vue';
+import { useListQuery } from '../../composables/useListQuery.js';
 import { fmtTime } from '../../store.js';
 
 const TYPE_TEXT = { image: '图片', video: '视频' };
@@ -91,7 +104,11 @@ const RULES = {
 const ACCEPT = [...RULES.image.mimes, ...RULES.video.mimes].join(',');
 
 const items = ref([]);
+// 本地搜索；关键字同步到 URL
+const { keyword, filtered, emptyText } = useListQuery(items, ['name', (r) => TYPE_TEXT[r.type]]);
 const loading = ref(false);
+// 列表加载失败的原因；非空时表格位置显示 LoadError
+const loadError = ref('');
 
 function fmtSize(bytes) {
   const n = Number(bytes || 0);
@@ -103,8 +120,9 @@ async function load() {
   loading.value = true;
   try {
     items.value = (await api('admin/ads/assets')).items;
+    loadError.value = '';
   } catch (e) {
-    ElMessage.error(e.message);
+    loadError.value = e.message || '加载失败';
   } finally {
     loading.value = false;
   }
@@ -224,6 +242,21 @@ onMounted(load);
 </script>
 
 <style scoped>
+.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.search {
+  width: 240px;
+}
+@media (max-width: 768px) {
+  .head-actions,
+  .search {
+    width: 100%;
+  }
+}
 .thumb {
   display: block;
   width: 168px;

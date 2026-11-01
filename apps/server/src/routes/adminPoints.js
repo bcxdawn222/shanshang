@@ -12,6 +12,7 @@ import {
   toPoints,
   updatePointsConfig,
 } from '../lib/points.js';
+import { sendWorkbook, shanghaiDay, spreadsheetXml } from '../lib/stats.js';
 
 const idParams = {
   type: 'object',
@@ -40,6 +41,20 @@ const ledgerQuery = {
     pageSize: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
   },
 };
+
+// 流水导出：筛选与列表一致（不分页），最多导出 LEDGER_EXPORT_MAX 行
+const ledgerExportQuery = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    merchantId: ledgerQuery.properties.merchantId,
+    type: ledgerQuery.properties.type,
+  },
+};
+export const LEDGER_EXPORT_MAX = 10_000;
+const LEDGER_TYPE_TEXT = { ADMIN_ADD: '平台加积分', ADMIN_DEDUCT: '平台扣积分', TRYON_CONSUME: '试穿消耗', REFUND: '退还' };
+// 毫秒时间戳 → 北京时间 YYYY-MM-DD HH:mm:ss
+const shanghaiTime = (ms) => new Date(ms + 8 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
 
 const configBody = {
   type: 'object',
@@ -103,6 +118,28 @@ export default async function adminPointsRoutes(app, { ctx }) {
     };
   });
 
+  // PT-06 积分对账（只读）：余额快照 vs 流水之和，diffMilli = balance - ledgerSum，非 0 即不一致
+  app.get('/admin/points/reconcile', async () => {
+    const rows = db
+      .prepare(
+        `SELECT a.id, m.brand_name, m.balance_milli,
+                (SELECT COALESCE(SUM(amount_milli), 0) FROM point_ledger l WHERE l.merchant_id = a.id) AS ledger_sum
+           FROM account a JOIN merchant m ON m.account_id = a.id
+          WHERE a.role = 'merchant'
+          ORDER BY a.id`,
+      )
+      .all();
+    return {
+      items: rows.map((r) => ({
+        merchantId: r.id,
+        brandName: r.brand_name,
+        balanceMilli: r.balance_milli,
+        ledgerSumMilli: r.ledger_sum,
+        diffMilli: r.balance_milli - r.ledger_sum,
+      })),
+    };
+  });
+
   // 手动加 / 扣积分，备注必填；扣到负数也允许（与试穿透支口径一致）
   app.post('/admin/merchants/:id/points', { schema: { params: idParams, body: adjustBody } }, async (request) => {
     const id = request.params.id;
@@ -137,6 +174,43 @@ export default async function adminPointsRoutes(app, { ctx }) {
   app.get('/admin/points/ledger', { schema: { querystring: ledgerQuery } }, async (request) => {
     const { merchantId = null, type = null, page, pageSize } = request.query;
     return queryLedger(db, { merchantId, type, page, pageSize });
+  });
+
+  // 导出积分流水（.xls），筛选同列表，新的在前，最多 LEDGER_EXPORT_MAX 行
+  app.get('/admin/points/ledger/export', { schema: { querystring: ledgerExportQuery } }, async (request, reply) => {
+    const { merchantId = null, type = null } = request.query;
+    const rows = db
+      .prepare(
+        `SELECT l.*, m.brand_name, g.title AS garment_title
+           FROM point_ledger l
+           JOIN merchant m ON m.account_id = l.merchant_id
+           LEFT JOIN garment g ON g.id = l.garment_id
+          WHERE (@merchantId IS NULL OR l.merchant_id = @merchantId) AND (@type IS NULL OR l.type = @type)
+          ORDER BY l.id DESC LIMIT @limit`,
+      )
+      .all({ merchantId, type, limit: LEDGER_EXPORT_MAX });
+    const xml = spreadsheetXml([
+      {
+        name: '积分流水',
+        header: ['ID', '时间（北京时间）', '商家 ID', '商家', '类型', '变动积分', '变动后余额', '服饰 ID', '服饰', '设备 ID', '时长（秒）', '备注'],
+        rows: rows.map((r) => [
+          r.id,
+          shanghaiTime(r.created_at),
+          r.merchant_id,
+          r.brand_name,
+          LEDGER_TYPE_TEXT[r.type] ?? r.type,
+          toPoints(r.amount_milli),
+          toPoints(r.balance_after_milli),
+          r.garment_id ?? '',
+          r.garment_title ?? '',
+          r.device_id ?? '',
+          r.duration_ms ? Math.round(r.duration_ms / 1000) : '',
+          r.note ?? '',
+        ]),
+      },
+    ]);
+    audit(request, 'points.ledger_export', 'point_ledger', '', { merchantId, type, rows: rows.length });
+    return sendWorkbook(reply, xml, `积分流水_${shanghaiDay(now())}.xls`);
   });
 
   app.get('/admin/points/config', async () => getPointsConfig(db));

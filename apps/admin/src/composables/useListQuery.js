@@ -1,0 +1,96 @@
+import { computed, onBeforeUnmount, ref, unref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+
+// 按 'a.b.c' 取嵌套字段
+const pick = (row, path) => path.split('.').reduce((v, k) => (v == null ? v : v[k]), row);
+
+function toText(v) {
+  if (v == null) return '';
+  if (Array.isArray(v)) return v.map(toText).join(' ');
+  return String(v);
+}
+
+/**
+ * 一次拉全量的列表：前端本地关键字搜索 + 筛选条件同步到 URL。
+ *
+ * rows    ref / computed，原始行
+ * fields  要搜索的字段：字符串路径（如 'merchant.brandName'）或 (row) => 值
+ * filters 页面已有的筛选状态，{ 名称: ref } 或 { 名称: { ref, values } }；
+ *         ref 的初始值视为默认值（默认值不写进 URL），values 为允许的取值（防止 URL 里的脏值被带进请求）
+ *
+ * 关键字写在 route.query.q；用 router.replace，不产生历史记录。
+ * 必须在 setup 里、首次加载之前调用，这样刷新 / 返回时先从 URL 恢复再请求。
+ */
+export function useListQuery(rows, fields, filters = {}) {
+  const route = useRoute();
+  const router = useRouter();
+  const path = route.path;
+
+  const entries = Object.entries(filters).map(([key, f]) => {
+    const r = f && 'ref' in f && !('value' in f) ? f.ref : f;
+    const values = f && Array.isArray(f.values) ? f.values : null;
+    return { key, ref: r, values, def: r.value };
+  });
+
+  // 从 URL 恢复
+  const q = route.query.q;
+  const keyword = ref(typeof q === 'string' ? q : '');
+  for (const { key, ref: r, values } of entries) {
+    const v = route.query[key];
+    if (typeof v === 'string' && (!values || values.includes(v))) r.value = v;
+  }
+
+  // 同步到 URL：保留其他 query，只覆盖本页管理的键
+  function syncUrl() {
+    if (route.path !== path) return; // 已离开本页
+    const query = { ...route.query };
+    const kw = keyword.value.trim();
+    if (kw) query.q = kw;
+    else delete query.q;
+    for (const e of entries) {
+      if (e.ref.value === e.def) delete query[e.key];
+      else query[e.key] = String(e.ref.value ?? '');
+    }
+    const same =
+      Object.keys(query).length === Object.keys(route.query).length &&
+      Object.keys(query).every((k) => route.query[k] === query[k]);
+    if (same) return;
+    // Shell 在 fullPath 变化后会把焦点移到 el-main；这里只是改 query，焦点还给原控件，避免打字时输入框失焦
+    const active = document.activeElement;
+    router.replace({ query }).finally(() => {
+      setTimeout(() => {
+        if (active && active !== document.activeElement && document.contains(active)) active.focus({ preventScroll: true });
+      });
+    });
+  }
+
+  // 关键字防抖后再写 URL（过滤本身是即时的）；筛选项立即写
+  let timer = null;
+  watch(keyword, () => {
+    clearTimeout(timer);
+    timer = setTimeout(syncUrl, 300);
+  });
+  watch(() => entries.map((e) => e.ref.value), syncUrl);
+  onBeforeUnmount(() => clearTimeout(timer));
+
+  const terms = computed(() => keyword.value.trim().toLowerCase().split(/\s+/).filter(Boolean));
+
+  // 大小写不敏感的包含匹配；空格分隔的多个词要全部命中（可分别命中不同字段）
+  const filtered = computed(() => {
+    const list = unref(rows) || [];
+    const words = terms.value;
+    if (!words.length) return list;
+    return list.filter((row) => {
+      const hay = fields
+        .map((f) => toText(typeof f === 'function' ? f(row) : pick(row, f)))
+        .join('\n')
+        .toLowerCase();
+      return words.every((w) => hay.includes(w));
+    });
+  });
+
+  // 表格空状态：有搜索词时提示没有匹配
+  const emptyText = (fallback) => (terms.value.length ? `没有匹配“${keyword.value.trim()}”的结果` : fallback);
+
+  return { keyword, filtered, emptyText };
+}

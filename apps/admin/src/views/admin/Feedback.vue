@@ -11,10 +11,21 @@
           <el-option v-for="m in merchants" :key="m.merchantId" :label="`${m.brandName}（${m.username}）`" :value="m.merchantId" />
         </el-select>
       </div>
-      <el-button @click="load">刷新</el-button>
+      <div class="head-actions">
+        <!-- 关键字、状态、商家筛选都走服务端（全量搜索） -->
+        <el-input
+          v-model="keyword"
+          class="search"
+          clearable
+          :prefix-icon="Search"
+          placeholder="品牌 / 留言 / 回复"
+          aria-label="品牌 / 留言 / 回复"
+        />
+        <el-button @click="load">刷新</el-button>
+      </div>
     </div>
 
-    <el-table v-loading="loading" :data="items" border stripe empty-text="暂无留言">
+    <el-table v-loading="loading" :data="items" border stripe :empty-text="emptyText('暂无留言')">
       <el-table-column label="时间" width="150">
         <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
       </el-table-column>
@@ -66,9 +77,11 @@
 </template>
 
 <script setup>
+import { Search } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
-import { onMounted, reactive, ref } from 'vue';
+import { onBeforeUnmount, onMounted, reactive, ref, toRef, watch } from 'vue';
 import { api } from '../../api.js';
+import { useListQuery } from '../../composables/useListQuery.js';
 import { FEEDBACK_STATUS_TAG, FEEDBACK_STATUS_TEXT, fmtTime } from '../../store.js';
 
 const merchants = ref([]);
@@ -77,12 +90,25 @@ const total = ref(0);
 const pending = ref(0);
 const loading = ref(false);
 const filter = reactive({ status: '', merchantId: '', page: 1, pageSize: 20 });
+// 列表是服务端分页：关键字（品牌、用户名、留言、回复）和 status 都由服务端筛选；
+// useListQuery 只负责与 URL 同步（关键字在 query.q），须在首次 load 前恢复；表格直接用服务端返回的 items
+const { keyword, emptyText } = useListQuery(items, ['brandName', 'username', 'content', 'reply'], {
+  status: { ref: toRef(filter, 'status'), values: ['', 'pending', 'replied'] },
+});
 const dlg = reactive({ open: false, saving: false, row: null, reply: '' });
+
+// 关键字防抖 300ms 后回到第 1 页重新请求
+let kwTimer = null;
+watch(keyword, () => {
+  clearTimeout(kwTimer);
+  kwTimer = setTimeout(search, 300);
+});
+onBeforeUnmount(() => clearTimeout(kwTimer));
 
 async function load() {
   loading.value = true;
   try {
-    const res = await api('admin/feedback', { query: { ...filter } });
+    const res = await api('admin/feedback', { query: { ...filter, keyword: keyword.value.trim().slice(0, 50) } });
     items.value = res.items;
     total.value = res.total;
     pending.value = res.pending;
@@ -133,6 +159,21 @@ onMounted(async () => {
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
+}
+.head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.search {
+  width: 240px;
+}
+@media (max-width: 768px) {
+  .head-actions,
+  .search {
+    width: 100%;
+  }
 }
 .text {
   white-space: pre-wrap;

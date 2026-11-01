@@ -201,3 +201,96 @@ test('cookieOf 辅助函数可用', async (t) => {
   assert.equal(cookieOf(r), null);
   assert.equal(r.json().xmaxKeyConfigured, true);
 });
+
+test('上传 Logo / 登录背景：写入设置、公开接口可读、非图片被拒（ACC-04、ACC-05）', async (t) => {
+  const h = await makeApp();
+  t.after(() => h.close());
+  const admin = await loginAdmin(h.app);
+  const boundary = '----shanshangSettingsBoundary';
+  const upload = (kind, data) =>
+    h.app.inject({
+      method: 'POST',
+      url: `/api/admin/settings/image?kind=${kind}`,
+      headers: { cookie: admin, 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload: Buffer.concat([
+        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="image"; filename="a.bin"\r\nContent-Type: application/octet-stream\r\n\r\n`),
+        data,
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ]),
+    });
+  const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(64, 2)]);
+
+  const r = await upload('logo', PNG);
+  assert.equal(r.statusCode, 200, r.body);
+  assert.match(r.json().logoUrl, /^media\/site\/[a-f0-9]{24}\.png$/);
+  const pub = (await h.app.inject({ method: 'GET', url: '/api/settings/public' })).json();
+  assert.equal(pub.logoUrl, r.json().logoUrl);
+  assert.equal((await h.app.inject({ method: 'GET', url: `/api/${r.json().logoUrl}` })).statusCode, 200);
+
+  assert.equal((await upload('loginBg', Buffer.from('not an image'))).statusCode, 400);
+  assert.equal((await upload('other', PNG)).statusCode, 400);
+});
+
+test('审计日志筛选：action 精确匹配、from/to 时间范围、与 beforeId 游标兼容（ACC-08）', async (t) => {
+  const h = await makeApp();
+  t.after(() => h.close());
+  const admin = await loginAdmin(h.app);
+  const put = (platformName) =>
+    h.app.inject({ method: 'PUT', url: '/api/admin/settings', headers: { cookie: admin }, payload: { platformName } });
+  await put('闪裳A');
+  h.advance(60_000);
+  const mid = Date.UTC(2026, 9, 30, 8, 1, 0);
+  await put('闪裳B');
+  await put('闪裳C');
+  const q = async (qs) => (await h.app.inject({ method: 'GET', url: `/api/admin/audit-logs?${qs}`, headers: { cookie: admin } })).json().items;
+
+  assert.equal((await q('action=settings.update')).length, 3);
+  assert.ok((await q('action=settings.update')).every((x) => x.action === 'settings.update'));
+  assert.equal((await q('action=settings')).length, 0, '精确匹配，不做前缀匹配');
+  assert.equal((await q(`action=settings.update&from=${mid}`)).length, 2);
+  assert.equal((await q(`action=settings.update&to=${mid - 1}`)).length, 1);
+  const first = await q('action=settings.update&limit=1');
+  const next = await q(`action=settings.update&limit=5&beforeId=${first[0].id}`);
+  assert.equal(next.length, 2);
+  assert.ok(next.every((x) => x.id < first[0].id));
+});
+
+test('审计日志导出：管理员 200 + 附件头、写审计；商家 403', async (t) => {
+  const h = await makeApp();
+  t.after(() => h.close());
+  const admin = await loginAdmin(h.app);
+  const m = await registerMerchant(h.app);
+  await approve(h.app, admin, m.id);
+  await h.app.inject({ method: 'PUT', url: '/api/admin/settings', headers: { cookie: admin }, payload: { platformName: '闪裳A' } });
+
+  const r = await h.app.inject({ method: 'GET', url: '/api/admin/audit-logs/export?action=settings.update', headers: { cookie: admin } });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.match(r.headers['content-disposition'] ?? '', /^attachment; filename=/);
+  assert.match(r.body, /<Workbook/);
+  assert.match(r.body, /settings\.update/);
+  const logged = h.db.prepare("SELECT COUNT(*) FROM audit_log WHERE action = 'audit.export'").pluck().get();
+  assert.equal(logged, 1);
+
+  const asMerchant = await h.app.inject({ method: 'GET', url: '/api/admin/audit-logs/export', headers: { cookie: m.cookie } });
+  assert.equal(asMerchant.statusCode, 403);
+});
+
+test('商家批量操作：成功 + 状态不允许的跳过 + 驳回要原因；商家调用 403', async (t) => {
+  const h = await makeApp();
+  t.after(() => h.close());
+  const admin = await loginAdmin(h.app);
+  const a = await registerMerchant(h.app, { username: 'batcha' });
+  const b = await registerMerchant(h.app, { username: 'batchb' });
+  await approve(h.app, admin, b.id);
+
+  const r = await post(h.app, '/api/admin/merchants/batch', admin, { ids: [a.id, b.id], action: 'approve' });
+  assert.equal(r.statusCode, 200, r.body);
+  assert.deepEqual(r.json().ok, [a.id]);
+  assert.equal(r.json().skipped.length, 1);
+  assert.equal(r.json().skipped[0].id, b.id);
+  const audits = h.db.prepare("SELECT COUNT(*) FROM audit_log WHERE action = 'merchant.approve'").pluck().get();
+  assert.equal(audits, 2, '单条 1 次 + 批量成功 1 次');
+
+  assert.equal((await post(h.app, '/api/admin/merchants/batch', admin, { ids: [a.id], action: 'reject' })).statusCode, 400);
+  assert.equal((await post(h.app, '/api/admin/merchants/batch', a.cookie, { ids: [b.id], action: 'disable' })).statusCode, 403);
+});

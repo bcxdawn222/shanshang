@@ -2,10 +2,13 @@ import { getAccountView } from '../lib/accounts.js';
 import { writeAudit } from '../lib/audit.js';
 import { requireAccount } from '../lib/guards.js';
 import { HttpError } from '../lib/http.js';
+import { detectImage } from '../lib/images.js';
 import { hashPassword } from '../lib/password.js';
 import { revokeAllSessions } from '../lib/session.js';
 import { getSettings, updateSettings } from '../lib/settings.js';
+import { sendWorkbook, shanghaiDay, spreadsheetXml } from '../lib/stats.js';
 import { randomPassword } from '../lib/tokens.js';
+import { readImage } from './adminStats.js';
 
 const idParams = {
   type: 'object',
@@ -45,8 +48,44 @@ const deviceUpdateBody = {
 // 设备 2 分钟内有心跳视为在线（设备每 30 秒心跳一次）
 export const ONLINE_WINDOW_MS = 2 * 60_000;
 
-// 空串、http(s) 地址或站内路径
-const urlField = { type: 'string', maxLength: 500, pattern: '^(|https?://\\S+|/\\S*)$' };
+// 空串、http(s) 地址、站内路径或上传后的媒体路径（media/site/xxx.png）
+// 媒体路径只认 media/site/ 下的单个文件名：不允许 ../ 或子目录，否则下次上传时“删除旧图”可能删到别的媒体文件
+const urlField = { type: 'string', maxLength: 500, pattern: '^(|https?://\\S+|/\\S*|media/site/[A-Za-z0-9_-]+(\\.[A-Za-z0-9]+)?)$' };
+
+// 上传 Logo / 登录背景：?kind=logo|loginBg
+const settingsImageQuery = {
+  type: 'object',
+  required: ['kind'],
+  additionalProperties: false,
+  properties: { kind: { type: 'string', enum: ['logo', 'loginBg'] } },
+};
+const SETTINGS_IMAGE_FIELD = { logo: 'logoUrl', loginBg: 'loginBgUrl' };
+
+// 审计日志筛选：action 精确匹配；from / to 为毫秒时间戳（含端点）
+const auditQuery = {
+  type: 'object',
+  properties: {
+    limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
+    beforeId: { type: 'integer', minimum: 1 },
+    action: { type: 'string', minLength: 1, maxLength: 64 },
+    from: { type: 'integer', minimum: 0 },
+    to: { type: 'integer', minimum: 0 },
+  },
+};
+// 审计日志导出：筛选与列表一致（不分页），最多导出 AUDIT_EXPORT_MAX 行
+const auditExportQuery = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    action: auditQuery.properties.action,
+    from: auditQuery.properties.from,
+    to: auditQuery.properties.to,
+  },
+};
+export const AUDIT_EXPORT_MAX = 10_000;
+// 毫秒时间戳 → 北京时间 YYYY-MM-DD HH:mm:ss
+const shanghaiTime = (ms) => new Date(ms + 8 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+
 const settingsBody = {
   type: 'object',
   additionalProperties: false,
@@ -74,7 +113,7 @@ function deviceView(d, t) {
 }
 
 export default async function adminRoutes(app, { ctx }) {
-  const { db, now } = ctx;
+  const { db, now, storage } = ctx;
   // 先鉴权再校验参数：未登录请求一律 401，不暴露接口参数格式
   app.addHook('preValidation', requireAccount('admin'));
 
@@ -119,8 +158,8 @@ export default async function adminRoutes(app, { ctx }) {
   }
 
   /** 状态流转：from 列出允许的当前状态 */
-  function transition(request, { from, to, action, note }) {
-    const id = request.params.id;
+  // id 默认取路由参数；批量接口逐条传入
+  function transition(request, { id = request.params?.id, from, to, action, note }) {
     const merchant = loadMerchant(id);
     if (!from.includes(merchant.status)) {
       throw new HttpError(409, 'INVALID_STATUS', `当前状态（${merchant.status}）不能执行此操作`);
@@ -168,6 +207,54 @@ export default async function adminRoutes(app, { ctx }) {
       to: (m) => m.status_before_disable || 'pending',
       action: 'merchant.enable',
     }),
+  );
+
+  // 批量审核 / 停用 / 启用：与单条共用 transition 的状态校验和审计；整批一个事务，
+  // 状态不允许或不存在的条目跳过（transition 在写库前抛错，不影响其他条目）
+  const MERCHANT_BATCH = {
+    approve: (note) => ({ from: ['pending', 'rejected'], to: 'approved', action: 'merchant.approve', note }),
+    reject: (note) => ({ from: ['pending'], to: 'rejected', action: 'merchant.reject', note }),
+    disable: () => ({ from: ['pending', 'approved', 'rejected'], to: 'disabled', action: 'merchant.disable' }),
+    enable: () => ({ from: ['disabled'], to: (m) => m.status_before_disable || 'pending', action: 'merchant.enable' }),
+  };
+
+  app.post(
+    '/admin/merchants/batch',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['ids', 'action'],
+          properties: {
+            ids: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'integer', minimum: 1 } },
+            action: { type: 'string', enum: ['approve', 'reject', 'disable', 'enable'] },
+            note: { type: 'string', maxLength: 200 },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const { action } = request.body;
+      const note = (request.body.note ?? '').trim();
+      // 驳回原因与单条一致：必填，整批共用
+      if (action === 'reject' && !note) throw new HttpError(400, 'BAD_REQUEST', '请填写驳回原因');
+      const ids = [...new Set(request.body.ids)];
+      const ok = [];
+      const skipped = [];
+      db.transaction(() => {
+        for (const id of ids) {
+          try {
+            transition(request, { id, ...MERCHANT_BATCH[action](note) });
+            ok.push(id);
+          } catch (error) {
+            if (!(error instanceof HttpError)) throw error;
+            skipped.push({ id, reason: error.message });
+          }
+        }
+      })();
+      return { ok, skipped };
+    },
   );
 
   // 重置密码：临时密码只在本次响应里返回一次，不写日志
@@ -262,6 +349,17 @@ export default async function adminRoutes(app, { ctx }) {
     return { device: deviceView(loadDevice(device.id), now()) };
   });
 
+  // 清理待绑定设备（DVC-01）：只能删 pending，已绑定 / 停用的走停用流程
+  app.delete('/admin/devices/:id', { schema: { params: idParams } }, async (request) => {
+    const device = loadDevice(request.params.id);
+    if (device.status !== 'pending') throw new HttpError(409, 'INVALID_STATUS', '只能删除待绑定的设备');
+    db.transaction(() => {
+      db.prepare('DELETE FROM device WHERE id = ?').run(device.id);
+      audit(request, 'device.delete', 'device', device.id, { code: device.code });
+    })();
+    return { ok: true };
+  });
+
   // ---------- 平台设置（ACC-04、ACC-05） ----------
 
   app.get('/admin/settings', async () => getSettings(db));
@@ -277,31 +375,47 @@ export default async function adminRoutes(app, { ctx }) {
     return getSettings(db);
   });
 
+  // 上传 Logo / 登录背景（ACC-04、ACC-05）：按文件头校验，存 media/site/，旧的上传图删除
+  app.post('/admin/settings/image', { schema: { querystring: settingsImageQuery } }, async (request) => {
+    const field = SETTINGS_IMAGE_FIELD[request.query.kind];
+    const file = await readImage(request);
+    if (!file?.length) throw new HttpError(400, 'BAD_REQUEST', '请选择图片');
+    const image = detectImage(file);
+    if (!image) throw new HttpError(400, 'UNSUPPORTED_MEDIA', '只支持 JPG、PNG、WebP 图片');
+    const old = getSettings(db)[field];
+    const key = await storage.put('site', file, image.ext);
+    const url = `media/${key}`;
+    try {
+      db.transaction(() => {
+        updateSettings(db, { [field]: url }, now());
+        audit(request, 'settings.update', 'setting', '', { changed: [field], upload: true });
+      })();
+    } catch (error) {
+      await storage.remove(key);
+      throw error;
+    }
+    if (old.startsWith('media/site/')) await storage.remove(old.slice('media/'.length)).catch(() => {});
+    return getSettings(db);
+  });
+
   // ---------- 审计日志（ACC-08） ----------
 
   app.get(
     '/admin/audit-logs',
-    {
-      schema: {
-        querystring: {
-          type: 'object',
-          properties: {
-            limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
-            beforeId: { type: 'integer', minimum: 1 },
-          },
-        },
-      },
-    },
+    { schema: { querystring: auditQuery } },
     async (request) => {
-      const { limit, beforeId = null } = request.query;
+      const { limit, beforeId = null, action = null, from = null, to = null } = request.query;
       const items = db
         .prepare(
           `SELECT l.id, l.actor_id, a.username AS actor, l.action, l.target_type, l.target_id, l.detail, l.ip, l.created_at
              FROM audit_log l LEFT JOIN account a ON a.id = l.actor_id
-            WHERE (? IS NULL OR l.id < ?)
-            ORDER BY l.id DESC LIMIT ?`,
+            WHERE (@beforeId IS NULL OR l.id < @beforeId)
+              AND (@action IS NULL OR l.action = @action)
+              AND (@from IS NULL OR l.created_at >= @from)
+              AND (@to IS NULL OR l.created_at <= @to)
+            ORDER BY l.id DESC LIMIT @limit`,
         )
-        .all(beforeId, beforeId, limit)
+        .all({ beforeId, action, from, to, limit })
         .map((r) => ({
           id: r.id,
           actorId: r.actor_id,
@@ -316,4 +430,28 @@ export default async function adminRoutes(app, { ctx }) {
       return { items };
     },
   );
+
+  // 导出审计日志（.xls），筛选同列表，新的在前，最多 AUDIT_EXPORT_MAX 行
+  app.get('/admin/audit-logs/export', { schema: { querystring: auditExportQuery } }, async (request, reply) => {
+    const { action = null, from = null, to = null } = request.query;
+    const rows = db
+      .prepare(
+        `SELECT l.id, a.username AS actor, l.action, l.target_type, l.target_id, l.detail, l.ip, l.created_at
+           FROM audit_log l LEFT JOIN account a ON a.id = l.actor_id
+          WHERE (@action IS NULL OR l.action = @action)
+            AND (@from IS NULL OR l.created_at >= @from)
+            AND (@to IS NULL OR l.created_at <= @to)
+          ORDER BY l.id DESC LIMIT @limit`,
+      )
+      .all({ action, from, to, limit: AUDIT_EXPORT_MAX });
+    const xml = spreadsheetXml([
+      {
+        name: '操作日志',
+        header: ['ID', '时间（北京时间）', '操作人', '操作', '对象类型', '对象 ID', '详情', 'IP'],
+        rows: rows.map((r) => [r.id, shanghaiTime(r.created_at), r.actor ?? '', r.action, r.target_type, r.target_id, r.detail ?? '', r.ip]),
+      },
+    ]);
+    audit(request, 'audit.export', 'audit_log', '', { action, from, to, rows: rows.length });
+    return sendWorkbook(reply, xml, `操作日志_${shanghaiDay(now())}.xls`);
+  });
 }

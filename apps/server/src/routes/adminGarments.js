@@ -64,13 +64,14 @@ export default async function adminGarmentRoutes(app, { ctx }) {
   }
   const view = (id) => garmentView(loadGarment(id), loadDicts(db));
 
+  // 单条与批量共用的审核动作：校验状态、写库、写审计；不合规时抛 HttpError
   // 提前通过：立即上架。也用于恢复被驳回、被平台下架的服饰
-  app.post('/admin/garments/:id/approve', { schema: { params: idParams, body: noteBody(false) } }, async (request) => {
-    const g = loadGarment(request.params.id);
+  async function approveOne(request, id, rawNote) {
+    const g = loadGarment(id);
     const allowed = g.status === 'reviewing' || g.status === 'rejected' || (g.status === 'offline' && g.offline_by === 'admin');
     if (!allowed) throw new HttpError(409, 'INVALID_STATUS', '当前状态不能通过');
     const t = now();
-    const note = (request.body?.note ?? '').trim();
+    const note = (rawNote ?? '').trim();
     db.transaction(() => {
       db.prepare(
         `UPDATE garment SET status = 'ready', available_at = MIN(available_at, ?), offline_by = NULL,
@@ -79,13 +80,12 @@ export default async function adminGarmentRoutes(app, { ctx }) {
       audit(request, 'garment.approve', 'garment', g.id, { from: g.status });
     })();
     await retryXmaxUpload(ctx, g, request.log);
-    return { garment: view(g.id) };
-  });
+  }
 
-  app.post('/admin/garments/:id/reject', { schema: { params: idParams, body: noteBody(true) } }, async (request) => {
-    const g = loadGarment(request.params.id);
+  function rejectOne(request, id, rawNote) {
+    const g = loadGarment(id);
     if (!['reviewing', 'ready'].includes(g.status)) throw new HttpError(409, 'INVALID_STATUS', '当前状态不能驳回');
-    const note = request.body.note.trim();
+    const note = (rawNote ?? '').trim();
     if (!note) throw new HttpError(400, 'BAD_REQUEST', '请填写驳回原因');
     const t = now();
     db.transaction(() => {
@@ -94,18 +94,75 @@ export default async function adminGarmentRoutes(app, { ctx }) {
       ).run(note, t, t, g.id);
       audit(request, 'garment.reject', 'garment', g.id, { from: g.status, note });
     })();
-    return { garment: view(g.id) };
-  });
+  }
 
-  app.post('/admin/garments/:id/offline', { schema: { params: idParams } }, async (request) => {
-    const g = loadGarment(request.params.id);
+  function offlineOne(request, id) {
+    const g = loadGarment(id);
     if (!['reviewing', 'ready'].includes(g.status)) throw new HttpError(409, 'INVALID_STATUS', '当前状态不能下架');
     db.transaction(() => {
       db.prepare("UPDATE garment SET status = 'offline', offline_by = 'admin', updated_at = ? WHERE id = ?").run(now(), g.id);
       audit(request, 'garment.offline', 'garment', g.id, { from: g.status });
     })();
-    return { garment: view(g.id) };
+  }
+
+  const ACTIONS = {
+    approve: (request, id, note) => approveOne(request, id, note),
+    reject: (request, id, note) => rejectOne(request, id, note),
+    offline: (request, id) => offlineOne(request, id),
+  };
+
+  app.post('/admin/garments/:id/approve', { schema: { params: idParams, body: noteBody(false) } }, async (request) => {
+    await approveOne(request, request.params.id, request.body?.note);
+    return { garment: view(request.params.id) };
   });
+
+  app.post('/admin/garments/:id/reject', { schema: { params: idParams, body: noteBody(true) } }, async (request) => {
+    rejectOne(request, request.params.id, request.body.note);
+    return { garment: view(request.params.id) };
+  });
+
+  app.post('/admin/garments/:id/offline', { schema: { params: idParams } }, async (request) => {
+    offlineOne(request, request.params.id);
+    return { garment: view(request.params.id) };
+  });
+
+  // 批量审核：逐条复用单条逻辑，每条独立成败（各自事务、各自审计），不整体回滚
+  app.post(
+    '/admin/garments/batch',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['ids', 'action'],
+          properties: {
+            ids: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'integer', minimum: 1 } },
+            action: { type: 'string', enum: ['approve', 'reject', 'offline'] },
+            note: { type: 'string', maxLength: 200 },
+          },
+        },
+      },
+    },
+    async (request) => {
+      const { action, note } = request.body;
+      // 驳回原因与单条一致：必填，整批共用
+      if (action === 'reject' && !(note ?? '').trim()) throw new HttpError(400, 'BAD_REQUEST', '请填写驳回原因');
+      const ids = [...new Set(request.body.ids)];
+      const ok = [];
+      const failed = [];
+      for (const id of ids) {
+        try {
+          await ACTIONS[action](request, id, note);
+          ok.push(id);
+        } catch (error) {
+          if (!(error instanceof HttpError)) request.log.error(error);
+          failed.push({ id, message: error instanceof HttpError ? error.message : '服务器错误' });
+        }
+      }
+      // skipped 与商家批量接口同格式；failed 保留给已有调用方
+      return { ok, failed, skipped: failed.map(({ id, message }) => ({ id, reason: message })) };
+    },
+  );
 
   // ---------- 加格（GAR-03：每次 +5） ----------
 

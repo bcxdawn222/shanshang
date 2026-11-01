@@ -1,6 +1,22 @@
 <template>
   <div>
-    <el-table v-loading="loading" :data="items" border stripe empty-text="暂无日志">
+    <div class="filters">
+      <el-select v-model="filter.action" clearable filterable placeholder="全部操作" aria-label="按操作筛选" class="action-select" @change="load()">
+        <el-option v-for="(text, key) in ACTION_TEXT" :key="key" :label="text" :value="key" />
+      </el-select>
+      <el-date-picker
+        v-model="filter.range"
+        type="daterange"
+        range-separator="至"
+        start-placeholder="开始日期"
+        end-placeholder="结束日期"
+        aria-label="按日期范围筛选"
+        @change="load()"
+      />
+      <el-button :loading="exporting" @click="onExport">导出</el-button>
+    </div>
+    <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load()" />
+    <el-table v-else v-loading="loading" :data="items" border stripe empty-text="暂无日志">
       <el-table-column label="时间" width="150">
         <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
       </el-table-column>
@@ -18,7 +34,7 @@
       </el-table-column>
       <el-table-column prop="ip" label="IP" width="130" />
     </el-table>
-    <div class="more">
+    <div v-if="!loadError" class="more">
       <el-button v-if="hasMore" :loading="loading" @click="load(true)">加载更多</el-button>
       <span v-else-if="items.length" class="muted">没有更多了</span>
     </div>
@@ -27,8 +43,9 @@
 
 <script setup>
 import { ElMessage } from 'element-plus';
-import { onMounted, ref } from 'vue';
-import { api } from '../../api.js';
+import { onMounted, reactive, ref } from 'vue';
+import { api, apiDownload } from '../../api.js';
+import LoadError from '../../components/LoadError.vue';
 import { fmtTime } from '../../store.js';
 
 const PAGE = 50;
@@ -43,6 +60,7 @@ const ACTION_TEXT = {
   'device.update': '编辑设备',
   'device.disable': '停用设备',
   'device.enable': '启用设备',
+  'device.delete': '删除待绑定设备',
   'settings.update': '修改平台设置',
   'points.add': '加积分',
   'points.deduct': '扣积分',
@@ -66,23 +84,55 @@ const ACTION_TEXT = {
   'feedback.create': '提交留言',
   'feedback.reply': '回复留言',
   'site.update': '修改站点信息',
+  'audit.export': '导出操作日志',
+  'points.ledger_export': '导出积分流水',
 };
 
 const items = ref([]);
 const loading = ref(false);
 const hasMore = ref(false);
+// 首屏加载失败的原因；非空时表格位置显示 LoadError（加载更多失败只提示，保留已加载的数据）
+const loadError = ref('');
+// 筛选：动作精确匹配；日期范围按本地日的 00:00 ~ 23:59:59.999 转毫秒时间戳
+const filter = reactive({ action: '', range: null });
 
+function filterQuery() {
+  const [start, end] = filter.range ?? [];
+  return {
+    action: filter.action || undefined,
+    from: start ? new Date(start).setHours(0, 0, 0, 0) : undefined,
+    to: end ? new Date(end).setHours(23, 59, 59, 999) : undefined,
+  };
+}
+
+// 筛选变化时 more=false，从第一页重新加载
 async function load(more = false) {
   loading.value = true;
   try {
     const beforeId = more ? items.value.at(-1)?.id : undefined;
-    const page = (await api('admin/audit-logs', { query: { limit: PAGE, beforeId } })).items;
+    const page = (await api('admin/audit-logs', { query: { limit: PAGE, beforeId, ...filterQuery() } })).items;
     items.value = more ? [...items.value, ...page] : page;
     hasMore.value = page.length === PAGE;
+    loadError.value = '';
+  } catch (e) {
+    if (more) ElMessage.error(e.message);
+    else loadError.value = e.message || '加载失败';
+  } finally {
+    loading.value = false;
+  }
+}
+
+// 导出：带当前筛选（不分页，服务端最多 10000 行）；loading 期间按钮不可再点
+const exporting = ref(false);
+async function onExport() {
+  if (exporting.value) return;
+  exporting.value = true;
+  try {
+    await apiDownload('admin/audit-logs/export', { query: filterQuery(), filename: '操作日志.xls' });
   } catch (e) {
     ElMessage.error(e.message);
   } finally {
-    loading.value = false;
+    exporting.value = false;
   }
 }
 
@@ -90,6 +140,15 @@ onMounted(() => load());
 </script>
 
 <style scoped>
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.action-select {
+  width: 200px;
+}
 .more {
   margin-top: 16px;
   text-align: center;

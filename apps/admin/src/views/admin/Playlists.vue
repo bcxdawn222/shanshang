@@ -54,14 +54,15 @@
         title="该设备未单独配置，使用默认列表。添加素材并保存后改为使用本设备的列表"
       />
 
-      <el-table :data="rows" border empty-text="列表为空，点“添加素材”">
+      <LoadError v-if="pLoadError" :message="pLoadError" :loading="pLoading" @retry="loadPlaylist" />
+      <el-table v-else :data="rows" border empty-text="列表为空，点“添加素材”">
         <el-table-column label="#" width="56" align="center">
           <template #default="{ $index }">{{ $index + 1 }}</template>
         </el-table-column>
         <el-table-column label="预览" width="130">
           <template #default="{ row }">
             <template v-if="row.asset">
-              <img v-if="row.asset.type === 'image'" :src="mediaUrl(row.asset.url)" :alt="row.asset.name" class="thumb" />
+              <img v-if="row.asset.type === 'image'" :src="mediaUrl(row.asset.url)" :alt="row.asset.name" class="thumb" loading="lazy" decoding="async" />
               <video v-else :src="mediaUrl(row.asset.url)" muted preload="metadata" class="thumb" :aria-label="row.asset.name" />
             </template>
           </template>
@@ -114,7 +115,7 @@
         <el-table-column type="selection" width="48" />
         <el-table-column label="预览" width="120">
           <template #default="{ row }">
-            <img v-if="row.type === 'image'" :src="mediaUrl(row.url)" :alt="row.name" class="thumb" />
+            <img v-if="row.type === 'image'" :src="mediaUrl(row.url)" :alt="row.name" class="thumb" loading="lazy" decoding="async" />
             <video v-else :src="mediaUrl(row.url)" muted preload="metadata" class="thumb" :aria-label="row.name" />
           </template>
         </el-table-column>
@@ -137,6 +138,7 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { computed, nextTick, onMounted, reactive, ref } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
 import { api, mediaUrl } from '../../api.js';
+import LoadError from '../../components/LoadError.vue';
 
 const MAX_ITEMS = 100;
 const DEFAULT_SECONDS = 8;
@@ -179,6 +181,8 @@ const configured = ref(true);
 const list = ref([]); // [{ key, assetId, seconds }]
 const snapshot = ref('[]');
 const pLoading = ref(false);
+// 播放列表加载失败的原因；非空时表格位置显示 LoadError
+const pLoadError = ref('');
 const saving = ref(false);
 let seq = 0;
 
@@ -209,10 +213,11 @@ async function loadPlaylist() {
     // 设备是否单独配置：优先看服务端的 configured 字段，没有就按条目是否为空判断
     configured.value = current.value === 'default' || (typeof res.configured === 'boolean' ? res.configured : items.length > 0);
     snapshot.value = JSON.stringify(payload());
+    pLoadError.value = '';
   } catch (e) {
     list.value = [];
     snapshot.value = JSON.stringify(payload());
-    ElMessage.error(e.message);
+    pLoadError.value = e.message || '加载失败';
   } finally {
     pLoading.value = false;
   }

@@ -1,12 +1,13 @@
 <template>
   <div class="brand">
     <!-- 未配置 logoUrl 时用定稿的 B 版图标（ACC-05，design/logo/logo-b-icon.svg） -->
-    <img :src="store.settings.logoUrl || DEFAULT_LOGO" alt="" class="logo" />
+    <img :src="mediaUrl(store.settings.logoUrl) || DEFAULT_LOGO" alt="" class="logo" />
     <span class="name">{{ store.settings.platformName }}</span>
   </div>
 </template>
 
 <script setup>
+import { mediaUrl } from '../api.js';
 import { store } from '../store.js';
 
 const DEFAULT_LOGO = `${import.meta.env.BASE_URL}favicon.svg`;

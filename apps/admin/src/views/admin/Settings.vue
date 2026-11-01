@@ -1,20 +1,28 @@
 <template>
   <el-card shadow="never">
-    <el-form :model="form" label-width="100px" @submit.prevent="save">
+    <el-form ref="formRef" :model="form" :rules="rules" label-width="100px" @submit.prevent="save">
       <el-row :gutter="24">
         <el-col :xs="24" :md="12" :lg="8">
-          <el-form-item label="平台名称">
+          <el-form-item label="平台名称" prop="platformName">
             <el-input v-model.trim="form.platformName" maxlength="20" />
           </el-form-item>
         </el-col>
         <el-col :xs="24" :md="12" :lg="8">
-          <el-form-item label="Logo 地址">
-            <el-input v-model.trim="form.logoUrl" placeholder="留空用默认占位；http(s) 地址或站内路径" />
+          <el-form-item label="Logo 地址" prop="logoUrl">
+            <div class="url-row">
+              <el-input v-model.trim="form.logoUrl" placeholder="留空用默认占位；http(s) 地址或站内路径" />
+              <input ref="logoInput" type="file" accept="image/jpeg,image/png,image/webp" aria-label="上传 Logo 图片" hidden @change="(e) => upload('logo', e)" />
+              <el-button :loading="uploading === 'logo'" :disabled="!!uploading" @click="logoInput.click()">上传图片</el-button>
+            </div>
           </el-form-item>
         </el-col>
         <el-col :xs="24" :md="12" :lg="8">
-          <el-form-item label="登录页背景">
-            <el-input v-model.trim="form.loginBgUrl" placeholder="留空用渐变占位；http(s) 地址或站内路径" />
+          <el-form-item label="登录页背景" prop="loginBgUrl">
+            <div class="url-row">
+              <el-input v-model.trim="form.loginBgUrl" placeholder="留空用渐变占位；http(s) 地址或站内路径" />
+              <input ref="bgInput" type="file" accept="image/jpeg,image/png,image/webp" aria-label="上传登录页背景图片" hidden @change="(e) => upload('loginBg', e)" />
+              <el-button :loading="uploading === 'loginBg'" :disabled="!!uploading" @click="bgInput.click()">上传图片</el-button>
+            </div>
           </el-form-item>
         </el-col>
       </el-row>
@@ -29,29 +37,47 @@
 <script setup>
 import { ElMessage } from 'element-plus';
 import { onMounted, reactive, ref } from 'vue';
-import { api } from '../../api.js';
+import { api, apiUpload } from '../../api.js';
+import { useDirtyGuard } from '../../composables/useDirtyGuard.js';
 import { store } from '../../store.js';
 
+const formRef = ref();
 const form = reactive({ platformName: '', logoUrl: '', loginBgUrl: '' });
 const saving = ref(false);
-const URL_RE = /^(|https?:\/\/\S+|\/\S*)$/;
+// 上传中的图片类型（logo / loginBg），空串表示空闲
+const uploading = ref('');
+const logoInput = ref();
+const bgInput = ref();
+// 与服务端一致：另允许上传后得到的 media/site/xxx 路径
+const URL_RE = /^(|https?:\/\/\S+|\/\S*|media\/[A-Za-z0-9/._-]+)$/;
+const urlRule = { pattern: URL_RE, message: '需为 http(s) 地址或以 / 开头的站内路径', trigger: 'blur' };
+// 与服务端 admin/settings 的 schema 一致：平台名称 1~20 字
+const rules = {
+  platformName: [
+    { required: true, whitespace: true, message: '平台名称不能为空', trigger: 'blur' },
+    { max: 20, message: '平台名称最多 20 字', trigger: 'blur' },
+  ],
+  logoUrl: [urlRule],
+  loginBgUrl: [urlRule],
+};
+
+const { markClean } = useDirtyGuard(() => form);
 
 onMounted(async () => {
   try {
     Object.assign(form, await api('admin/settings'));
+    markClean();
   } catch (e) {
     ElMessage.error(e.message);
   }
 });
 
 async function save() {
-  if (!form.platformName) return ElMessage.warning('平台名称不能为空');
-  if (!URL_RE.test(form.logoUrl) || !URL_RE.test(form.loginBgUrl)) {
-    return ElMessage.warning('图片地址需为 http(s) 地址或以 / 开头的站内路径');
-  }
+  if (!(await formRef.value.validate().catch(() => false))) return;
   saving.value = true;
   try {
     Object.assign(store.settings, await api('admin/settings', { method: 'PUT', body: { ...form } }));
+    markClean();
     ElMessage.success('已保存');
   } catch (e) {
     ElMessage.error(e.message);
@@ -59,4 +85,41 @@ async function save() {
     saving.value = false;
   }
 }
+
+const UPLOAD_FIELD = { logo: 'logoUrl', loginBg: 'loginBgUrl' };
+
+// 上传即生效（服务端直接写入设置），只回填对应字段，其他未保存的修改保留
+async function upload(kind, e) {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) return ElMessage.warning('只支持 JPG、PNG、WebP 图片');
+  if (file.size > 10 * 1024 * 1024) return ElMessage.warning('图片不能超过 10MB');
+  const body = new FormData();
+  body.append('image', file);
+  uploading.value = kind;
+  try {
+    const data = await apiUpload(`admin/settings/image?kind=${kind}`, body);
+    const field = UPLOAD_FIELD[kind];
+    store.settings[field] = data[field];
+    // 其他字段若无未保存修改，就整体视为已保存；否则只回填本字段，保留脏状态
+    const others = ['platformName', 'logoUrl', 'loginBgUrl'].filter((k) => k !== field);
+    const untouched = others.every((k) => form[k] === data[k]);
+    form[field] = data[field];
+    if (untouched) markClean();
+    ElMessage.success('已上传');
+  } catch (err) {
+    ElMessage.error(err.message);
+  } finally {
+    uploading.value = '';
+  }
+}
 </script>
+
+<style scoped>
+.url-row {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+}
+</style>

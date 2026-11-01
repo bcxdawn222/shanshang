@@ -4,6 +4,8 @@ import { HttpError } from '../lib/http.js';
 import { WindowLimiter } from '../lib/limiter.js';
 import { getSiteExtras } from '../lib/siteExtras.js';
 import { queryStats, resolveRange, sendWorkbook, statsWorkbook } from '../lib/stats.js';
+// 与 adminStats.js 互相引用；likeParam 只在请求时调用，循环导入无碍
+import { likeParam } from './adminStats.js';
 
 const day = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' };
 const rangeQuery = {
@@ -72,13 +74,26 @@ export default async function merchantStatsRoutes(app, { ctx }) {
   app.get('/merchant/tip', approved, async () => ({ qrUrl: getSiteExtras(db).tipQrUrl }));
 
   // 留言反馈：待审核商家也可留言
-  app.get('/merchant/feedback', { schema: { querystring: pageQuery } }, async (request) => {
-    const { page, pageSize } = request.query;
+  // status 可选：pending / replied，不传为全部
+  const feedbackListQuery = {
+    ...pageQuery,
+    properties: {
+      ...pageQuery.properties,
+      status: { type: 'string', enum: ['pending', 'replied'] },
+      keyword: { type: 'string', maxLength: 50 },
+    },
+  };
+  app.get('/merchant/feedback', { schema: { querystring: feedbackListQuery } }, async (request) => {
+    const { page, pageSize, status = null, keyword } = request.query;
     const m = request.account.id;
-    const total = db.prepare('SELECT COUNT(*) FROM feedback WHERE merchant_id = ?').pluck().get(m);
+    // 关键字：留言或回复包含即命中（全量搜索，仍只限本商家）
+    const where = `f.merchant_id = @m AND (@status IS NULL OR f.status = @status)
+      AND (@kw IS NULL OR f.content LIKE @kw ESCAPE '\\' OR f.reply LIKE @kw ESCAPE '\\')`;
+    const params = { m, status, kw: likeParam(keyword) };
+    const total = db.prepare(`SELECT COUNT(*) FROM feedback f WHERE ${where}`).pluck().get(params);
     const items = db
-      .prepare('SELECT * FROM feedback WHERE merchant_id = ? ORDER BY id DESC LIMIT ? OFFSET ?')
-      .all(m, pageSize, (page - 1) * pageSize)
+      .prepare(`SELECT f.* FROM feedback f WHERE ${where} ORDER BY f.id DESC LIMIT @limit OFFSET @offset`)
+      .all({ ...params, limit: pageSize, offset: (page - 1) * pageSize })
       .map(feedbackView);
     return { items, total };
   });

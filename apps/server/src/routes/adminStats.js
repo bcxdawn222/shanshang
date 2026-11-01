@@ -30,9 +30,16 @@ const feedbackQuery = {
   properties: {
     status: { type: 'string', enum: ['pending', 'replied'] },
     merchantId: { type: 'integer', minimum: 1 },
+    keyword: { type: 'string', maxLength: 50 },
     page: { type: 'integer', minimum: 1, default: 1 },
     pageSize: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
   },
+};
+
+// LIKE 包含匹配的参数：转义 \ % _，配合 ESCAPE '\'；空关键字返回 null（不过滤）
+export const likeParam = (keyword) => {
+  const kw = (keyword ?? '').trim();
+  return kw ? `%${kw.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
 };
 
 const replyBody = {
@@ -65,7 +72,7 @@ const qrQuery = {
 const QR_FIELD = { wechat: 'wechatQrUrl', tip: 'tipQrUrl' };
 
 /** 读取 multipart 里名为 image 的图片 */
-async function readImage(request) {
+export async function readImage(request) {
   if (!request.isMultipart()) throw new HttpError(400, 'BAD_REQUEST', '请用表单上传');
   let file = null;
   for await (const part of request.parts()) {
@@ -106,10 +113,21 @@ export default async function adminStatsRoutes(app, { ctx }) {
   // ---------- 留言反馈 ----------
 
   app.get('/admin/feedback', { schema: { querystring: feedbackQuery } }, async (request) => {
-    const { status = null, merchantId = null, page, pageSize } = request.query;
-    const where = '(@status IS NULL OR f.status = @status) AND (@merchantId IS NULL OR f.merchant_id = @merchantId)';
-    const params = { status, merchantId };
-    const total = db.prepare(`SELECT COUNT(*) FROM feedback f WHERE ${where}`).pluck().get(params);
+    const { status = null, merchantId = null, keyword, page, pageSize } = request.query;
+    // 关键字：品牌名、用户名、留言、回复任一包含即命中
+    const where = `(@status IS NULL OR f.status = @status) AND (@merchantId IS NULL OR f.merchant_id = @merchantId)
+      AND (@kw IS NULL OR m.brand_name LIKE @kw ESCAPE '\\' OR a.username LIKE @kw ESCAPE '\\'
+           OR f.content LIKE @kw ESCAPE '\\' OR f.reply LIKE @kw ESCAPE '\\')`;
+    const params = { status, merchantId, kw: likeParam(keyword) };
+    const total = db
+      .prepare(
+        `SELECT COUNT(*) FROM feedback f
+           LEFT JOIN merchant m ON m.account_id = f.merchant_id
+           LEFT JOIN account a ON a.id = f.merchant_id
+          WHERE ${where}`,
+      )
+      .pluck()
+      .get(params);
     const pending = db.prepare("SELECT COUNT(*) FROM feedback WHERE status = 'pending'").pluck().get();
     const items = db
       .prepare(

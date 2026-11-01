@@ -196,6 +196,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 // 共享默认值：未配置时在页面上展示并作为编辑起点（与设备端回落一致）
 import { DEFAULT_FORTUNE_LIBRARY, DEFAULT_RECOMMEND_OPTIONS, DEFAULT_ZODIAC_WHEEL, ZODIACS } from '../../../../../packages/shared/src/index.js';
 import { api } from '../../api.js';
+import { useDirtyGuard } from '../../composables/useDirtyGuard.js';
 
 // 与服务端 lib/fun.js 的限制一致
 const WHEEL_MIN = 8;
@@ -231,6 +232,12 @@ const wheelState = reactive({ configured: false });
 const optState = reactive({ configured: false });
 const fortune = reactive(clone(DEFAULT_FORTUNE_LIBRARY));
 const fortuneState = reactive({ configured: false });
+
+// 三块各自保存：记录每块最近一次加载 / 保存后的内容，离开时只看是否有某块与之不同
+const SECTIONS = { wheel: () => wheel, options: () => options, fortune: () => fortune };
+const saved = reactive({ wheel: '', options: '', fortune: '' });
+const markSaved = (key) => (saved[key] = JSON.stringify(SECTIONS[key]()));
+const { markClean } = useDirtyGuard(() => Object.keys(SECTIONS).map((k) => saved[k] === JSON.stringify(SECTIONS[k]())));
 
 // 含已停用标签（服务端同样接受）
 const dictNames = computed(() => {
@@ -277,6 +284,8 @@ async function load() {
     setOptions(o.value);
     fortuneState.configured = f.configured;
     setFortune(f.value);
+    Object.keys(SECTIONS).forEach(markSaved);
+    markClean();
   } catch (e) {
     ElMessage.error(e.message);
   } finally {
@@ -319,6 +328,7 @@ async function saveWheel() {
     const r = await api('admin/fun/zodiac-wheel', { method: 'PUT', body });
     wheelState.configured = r.configured;
     setWheel(r.value);
+    markSaved('wheel');
     ElMessage.success('已保存，设备下次拉取配置时生效');
   } catch (e) {
     ElMessage.error(e.message);
@@ -336,6 +346,7 @@ async function saveOptions() {
     const r = await api('admin/fun/recommend-options', { method: 'PUT', body: clone(options) });
     optState.configured = r.configured;
     setOptions(r.value);
+    markSaved('options');
     ElMessage.success('已保存，设备下次拉取配置时生效');
   } catch (e) {
     ElMessage.error(e.message);
@@ -401,6 +412,7 @@ async function saveFortune() {
     const r = await api('admin/fun/fortune-library', { method: 'PUT', body });
     fortuneState.configured = r.configured;
     setFortune(r.value);
+    markSaved('fortune');
     ElMessage.success('已保存，设备下次拉取配置时生效');
   } catch (e) {
     ElMessage.error(e.message);
@@ -424,6 +436,7 @@ async function reset(which) {
     const r = await api(`admin/fun/${path}/reset`, { method: 'POST', body: {} });
     state.configured = r.configured;
     set(r.value);
+    markSaved(which);
     ElMessage.success('已恢复默认');
   } catch (e) {
     ElMessage.error(e.message);

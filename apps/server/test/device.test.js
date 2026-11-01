@@ -148,3 +148,25 @@ test('同一 IP 注册设备限流：1 小时 10 台', async (t) => {
   const over = await h.app.inject({ method: 'POST', url: '/api/device/register' });
   assert.equal(over.statusCode, 429);
 });
+
+test('删除设备：只能删待绑定的，已绑定返回 409，写审计（DVC-01）', async (t) => {
+  const h = await makeApp();
+  t.after(() => h.close());
+  const admin = await loginAdmin(h.app);
+  const pending = await registerDevice(h.app);
+  const bound = await registerDevice(h.app);
+  assert.equal((await bind(h.app, admin, bound.code)).statusCode, 200);
+  const idOf = (code) => h.db.prepare('SELECT id FROM device WHERE code = ?').pluck().get(code);
+  const del = (id) => h.app.inject({ method: 'DELETE', url: `/api/admin/devices/${id}`, headers: { cookie: admin } });
+
+  const boundId = idOf(bound.code);
+  assert.equal((await del(boundId)).statusCode, 409);
+  const pendingId = idOf(pending.code);
+  assert.equal((await del(pendingId)).statusCode, 200);
+  assert.equal(idOf(pending.code), undefined);
+  assert.equal((await del(pendingId)).statusCode, 404);
+
+  const logs = (await h.app.inject({ method: 'GET', url: '/api/admin/audit-logs?action=device.delete', headers: { cookie: admin } })).json().items;
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0].detail.code, pending.code);
+});

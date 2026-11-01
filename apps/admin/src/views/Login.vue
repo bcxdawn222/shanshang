@@ -1,10 +1,10 @@
 <template>
   <AuthFrame :title="isAdmin ? '总后台登录' : '商家登录'">
-    <el-form :model="form" @submit.prevent="submit" label-position="top">
-      <el-form-item :label="isAdmin ? '管理员账号' : '用户名'">
+    <el-form ref="formRef" :model="form" :rules="rules" @submit.prevent="submit" label-position="top">
+      <el-form-item :label="isAdmin ? '管理员账号' : '用户名'" prop="username">
         <el-input v-model.trim="form.username" autocomplete="username" />
       </el-form-item>
-      <el-form-item :label="isAdmin ? '登录口令' : '密码'">
+      <el-form-item :label="isAdmin ? '登录口令' : '密码'" prop="password">
         <el-input v-model="form.password" type="password" show-password autocomplete="current-password" />
       </el-form-item>
       <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon class="err" />
@@ -30,13 +30,17 @@ const route = useRoute();
 const router = useRouter();
 const form = reactive({ username: '', password: '' });
 const loading = ref(false);
+// error 只放服务端返回的错误；必填项在字段下方提示
 const error = ref('');
+const formRef = ref();
+const rules = computed(() => ({
+  username: [{ required: true, message: isAdmin.value ? '请填写管理员账号' : '请填写用户名', trigger: 'blur' }],
+  password: [{ required: true, message: isAdmin.value ? '请填写登录口令' : '请填写密码', trigger: 'blur' }],
+}));
 
 async function submit() {
-  if (!form.username || !form.password) {
-    error.value = '请填写完整';
-    return;
-  }
+  if (loading.value) return;
+  if (!(await formRef.value.validate().catch(() => false))) return;
   loading.value = true;
   error.value = '';
   try {

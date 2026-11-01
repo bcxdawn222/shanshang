@@ -1,5 +1,6 @@
 import { requireAccount } from '../lib/guards.js';
 import { PENDING_SQL, UPLOAD_WINDOW_MS, VALID_SQL, publicState } from '../lib/snapshots.js';
+import { likeParam } from './adminStats.js';
 
 const listQuery = {
   type: 'object',
@@ -7,6 +8,7 @@ const listQuery = {
   properties: {
     merchantId: { type: 'integer', minimum: 1 },
     state: { type: 'string', enum: ['valid', 'pending', 'redeemed', 'expired'] },
+    keyword: { type: 'string', maxLength: 50 },
     page: { type: 'integer', minimum: 1, default: 1 },
     pageSize: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
   },
@@ -26,18 +28,22 @@ export default async function adminSnapshotRoutes(app, { ctx }) {
   app.addHook('preValidation', requireAccount('admin'));
 
   app.get('/admin/snapshots', { schema: { querystring: listQuery } }, async (request) => {
-    const { merchantId = null, state, page, pageSize } = request.query;
+    const { merchantId = null, state, keyword, page, pageSize } = request.query;
     const t = now();
-    const where = `WHERE (@merchantId IS NULL OR s.merchant_id = @merchantId)${state ? ` AND ${STATE_SQL[state]}` : ''}`;
-    const params = { merchantId, now: t, voidBefore: t - UPLOAD_WINDOW_MS };
-    const total = db.prepare(`SELECT COUNT(*) FROM snapshot s ${where}`).pluck().get(params);
+    // 关键字：短码、商家品牌名、服饰名、设备名任一包含即命中
+    const where = `WHERE (@merchantId IS NULL OR s.merchant_id = @merchantId)${state ? ` AND ${STATE_SQL[state]}` : ''}
+      AND (@kw IS NULL OR s.code LIKE @kw ESCAPE '\\' OR m.brand_name LIKE @kw ESCAPE '\\'
+           OR g.title LIKE @kw ESCAPE '\\' OR d.name LIKE @kw ESCAPE '\\')`;
+    const params = { merchantId, now: t, voidBefore: t - UPLOAD_WINDOW_MS, kw: likeParam(keyword) };
+    const joins = `FROM snapshot s
+           LEFT JOIN merchant m ON m.account_id = s.merchant_id
+           LEFT JOIN garment g ON g.id = s.garment_id
+           LEFT JOIN device d ON d.id = s.device_id`;
+    const total = db.prepare(`SELECT COUNT(*) ${joins} ${where}`).pluck().get(params);
     const rows = db
       .prepare(
         `SELECT s.*, m.brand_name, g.title AS garment_title, d.name AS device_name
-           FROM snapshot s
-           LEFT JOIN merchant m ON m.account_id = s.merchant_id
-           LEFT JOIN garment g ON g.id = s.garment_id
-           LEFT JOIN device d ON d.id = s.device_id
+           ${joins}
            ${where}
           ORDER BY s.created_at DESC, s.id DESC LIMIT @limit OFFSET @offset`,
       )

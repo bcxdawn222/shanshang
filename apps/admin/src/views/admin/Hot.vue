@@ -5,7 +5,8 @@
       <el-button @click="load">刷新</el-button>
     </div>
 
-    <el-table v-loading="loading" :data="rows" border stripe empty-text="暂无数据" :row-class-name="rowClass">
+    <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
+    <el-table v-else v-loading="loading" :data="rows" border stripe empty-text="暂无数据" :row-class-name="rowClass">
       <el-table-column label="排名" width="70" align="center">
         <template #default="{ row }">{{ row.rank ?? '—' }}</template>
       </el-table-column>
@@ -24,13 +25,14 @@
       </el-table-column>
       <el-table-column label="操作" width="160" fixed="right">
         <template #default="{ row }">
+          <!-- 操作进行中：当前按钮转圈，同一行其他按钮禁用，防止确认框前后连点重复提交 -->
           <template v-if="row.removed">
-            <el-button link type="primary" :loading="busy === row.garmentId" @click="act(row, 'restore')">恢复</el-button>
+            <el-button link type="primary" :loading="isBusy(row, 'restore')" :disabled="busyId === row.garmentId" @click="act(row, 'restore')">恢复</el-button>
           </template>
           <template v-else>
-            <el-button v-if="row.pinned" link type="warning" :loading="busy === row.garmentId" @click="act(row, 'unpin')">取消置顶</el-button>
-            <el-button v-else link type="primary" :loading="busy === row.garmentId" @click="act(row, 'pin')">置顶</el-button>
-            <el-button link type="danger" :disabled="busy === row.garmentId" @click="act(row, 'remove')">移出</el-button>
+            <el-button v-if="row.pinned" link type="warning" :loading="isBusy(row, 'unpin')" :disabled="busyId === row.garmentId" @click="act(row, 'unpin')">取消置顶</el-button>
+            <el-button v-else link type="primary" :loading="isBusy(row, 'pin')" :disabled="busyId === row.garmentId" @click="act(row, 'pin')">置顶</el-button>
+            <el-button link type="danger" :loading="isBusy(row, 'remove')" :disabled="busyId === row.garmentId" @click="act(row, 'remove')">移出</el-button>
           </template>
         </template>
       </el-table-column>
@@ -42,13 +44,19 @@
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { computed, onMounted, ref } from 'vue';
 import { api } from '../../api.js';
+import LoadError from '../../components/LoadError.vue';
 
 const TOP_N = 20;
 const OK_TEXT = { pin: '已置顶', unpin: '已取消置顶', remove: '已移出热门榜', restore: '已恢复' };
 
 const items = ref([]);
 const loading = ref(false);
-const busy = ref(null);
+// 列表加载失败的原因；非空时表格位置显示 LoadError
+const loadError = ref('');
+// 按行记录进行中的操作：busyId 为行的 garmentId，busyAction 为具体按钮，确认框弹出到请求结束都算进行中
+const busyId = ref(null);
+const busyAction = ref('');
+const isBusy = (row, action) => busyId.value === row.garmentId && busyAction.value === action;
 
 // 服务端已按榜单顺序返回（含被移出的）；排名只给未移出的前 20
 const rows = computed(() => {
@@ -66,29 +74,33 @@ async function load() {
   loading.value = true;
   try {
     items.value = (await api('admin/hot')).items;
+    loadError.value = '';
   } catch (e) {
-    ElMessage.error(e.message);
+    loadError.value = e.message || '加载失败';
   } finally {
     loading.value = false;
   }
 }
 
 async function act(row, action) {
-  if (action === 'remove') {
-    const ok = await ElMessageBox.confirm(`把「${row.title}」移出热门榜？之后试穿次数再高也不会进榜，可随时恢复。`, '移出热门榜', {
-      type: 'warning',
-    }).catch(() => false);
-    if (!ok) return;
-  }
-  busy.value = row.garmentId;
+  if (busyId.value !== null) return;
+  busyId.value = row.garmentId;
+  busyAction.value = action;
   try {
+    if (action === 'remove') {
+      const ok = await ElMessageBox.confirm(`把「${row.title}」移出热门榜？之后试穿次数再高也不会进榜，可随时恢复。`, '移出热门榜', {
+        type: 'warning',
+      }).catch(() => false);
+      if (!ok) return;
+    }
     await api(`admin/hot/${row.garmentId}`, { method: 'POST', body: { action } });
     ElMessage.success(OK_TEXT[action]);
     await load();
   } catch (e) {
     ElMessage.error(e.message);
   } finally {
-    busy.value = null;
+    busyId.value = null;
+    busyAction.value = '';
   }
 }
 
