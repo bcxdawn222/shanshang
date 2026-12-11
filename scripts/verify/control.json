@@ -1,0 +1,16 @@
+{
+  "services": [
+    {
+      "name": "frontend-admin",
+      "cwd": "apps/admin",
+      "run": "npm run dev",
+      "ready": {
+        "log": "Local:|App running at"
+      },
+      "timeout": 180,
+      "confirm": "[CONFIRM] dev server command and its ready line"
+    }
+  ],
+  "doctor": [],
+  "confirm": "[CONFIRM] verified locally? If the team verifies on a deployed test instance (staging), drop services and point doctor there, with a \"commit\" check; the project's own scripts first: scripts/preview_original.py, scripts/preview_original.sh"
+}

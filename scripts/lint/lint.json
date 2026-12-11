@@ -1,0 +1,100 @@
+{
+  "base_ref": "origin/dev",
+  "roots": [
+    "apps/admin/src"
+  ],
+  "scenes": {
+    "frontend": {
+      "title": "Frontend",
+      "side": "Frontend",
+      "skills": [
+        "shanshang-frontend",
+        "kh-architect"
+      ]
+    },
+    "repo": {
+      "title": "Repo & process",
+      "side": "Repo",
+      "skills": [
+        "kh-start",
+        "shanshang-build"
+      ]
+    }
+  },
+  "stages": {
+    "local": {
+      "title": "Local: while writing",
+      "how": "`python scripts/lint/lintctl.py run --scene <scene-key>`",
+      "block": "self-check"
+    },
+    "push": {
+      "title": "Local: before push",
+      "how": "`python scripts/check-lint.py --ci`",
+      "block": "do not push if red"
+    },
+    "ci": {
+      "title": "Remote: CI",
+      "how": "No CI yet; not wired. When CI exists, run `python scripts/check-lint.py --ci` there",
+      "block": "gate"
+    }
+  },
+  "module_stages": [
+    "local",
+    "push",
+    "ci"
+  ],
+  "gates": [
+    {
+      "name": "vue-tsc (apps/admin)",
+      "scene": "frontend",
+      "what": "Any type error in apps/admin: cd apps/admin && npx --no-install vue-tsc --noEmit -p tsconfig.json (0 errors at init)",
+      "stages": [
+        "push",
+        "ci"
+      ]
+    },
+    {
+      "name": "tsc (apps/server)",
+      "scene": "repo",
+      "what": "Any type error in apps/server: cd apps/server && npx --no-install tsc --noEmit -p tsconfig.json (0 errors at init)",
+      "stages": [
+        "push",
+        "ci"
+      ]
+    },
+    {
+      "name": "tsc (apps/device)",
+      "scene": "frontend",
+      "what": "Any type error in apps/device: node apps/server/node_modules/typescript/bin/tsc --noEmit -p apps/device/tsconfig.json (0 errors at init)",
+      "stages": [
+        "push",
+        "ci"
+      ]
+    }
+  ],
+  "rules": {
+    "file_size": {
+      "limits": {
+        ".java": 800,
+        ".kt": 800,
+        ".ts": 600,
+        ".tsx": 600,
+        ".js": 600,
+        ".vue": 600,
+        ".py": 800,
+        ".go": 800
+      }
+    }
+  },
+  "disabled": [
+    "script_owner"
+  ],
+  "skill_mining": {
+    "history_min_commits": 5,
+    "history_min_days": 30,
+    "history_max_candidates": 3,
+    "session_min_steps": 5,
+    "session_min_occurrences": 3,
+    "decline_cooldown_days": 30
+  }
+}

@@ -1,0 +1,4 @@
+# kamioj-harness: local-only files
+init/
+tmp/
+local.json
