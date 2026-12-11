@@ -1,7 +1,9 @@
 import QRCode from 'qrcode';
-import { deviceGarments } from '../lib/garments.js';
+import { deviceAuthFor, requireBound } from '../lib/deviceGuard.js';
+import { DEVICE_SCOPE_SQL, PAYER_JOIN_SQL, promoteDue } from '../lib/garments.js';
 import { HttpError, isUniqueViolation } from '../lib/http.js';
 import { detectImage } from '../lib/images.js';
+import { getPointsConfig, toMilli } from '../lib/points.js';
 import {
   ACTIVE_SQL,
   SNAPSHOT_MAX_BYTES,
@@ -11,7 +13,7 @@ import {
   randomSnapshotCode,
   snapshotUrl,
 } from '../lib/snapshots.js';
-import { sha256 } from '../lib/tokens.js';
+import { claimCoupon } from '../merchandising/coupons.ts';
 
 const reserveBody = {
   type: 'object',
@@ -54,16 +56,18 @@ export default async function deviceSnapshotRoutes(app, { ctx }) {
   const { db, config, now, storage, limiters, uploadLimits } = ctx;
   const maxBytes = uploadLimits.snapshot ?? SNAPSHOT_MAX_BYTES;
 
-  async function deviceAuth(request) {
-    const match = /^Bearer\s+(\S+)$/.exec(request.headers.authorization ?? '');
-    if (!match) throw new HttpError(401, 'DEVICE_UNAUTHENTICATED', '缺少设备凭证');
-    const device = db.prepare('SELECT * FROM device WHERE secret_hash = ?').get(sha256(match[1]));
-    if (!device) throw new HttpError(401, 'DEVICE_UNAUTHENTICATED', '设备凭证无效');
-    db.prepare('UPDATE device SET last_seen_at = ? WHERE id = ?').run(now(), device.id);
-    if (device.status !== 'bound') throw new HttpError(403, 'DEVICE_NOT_BOUND', '设备未绑定或已停用');
-    request.device = device;
-  }
+  const auth = [deviceAuthFor(ctx), async (request) => { requireBound(request); }];
 
+  const findVisibleGarment = db.prepare(
+    `SELECT g.id, g.merchant_id
+       FROM garment g
+       JOIN account a ON a.id = g.merchant_id
+       JOIN merchant m ON m.account_id = g.merchant_id
+       ${PAYER_JOIN_SQL}
+      WHERE g.id = ? AND g.deleted_at IS NULL AND g.placement = 'display'
+        AND g.status = 'ready' AND g.available_at <= ? AND a.status = 'approved'
+        AND pm.balance_milli >= ? AND pa.status = 'approved' AND ${DEVICE_SCOPE_SQL}`,
+  );
   const codeTaken = db.prepare(`SELECT 1 FROM snapshot s WHERE s.code = @code AND ${ACTIVE_SQL}`);
   const insert = db.prepare(
     `INSERT INTO snapshot (token, code, garment_id, merchant_id, device_id, created_at, expires_at)
@@ -73,14 +77,16 @@ export default async function deviceSnapshotRoutes(app, { ctx }) {
   // 预约：服饰需对本设备可见（与设备服饰清单同一口径），否则 404
   app.post(
     '/device/snapshots',
-    { preValidation: deviceAuth, schema: { body: reserveBody } },
+    { preValidation: auth, schema: { body: reserveBody } },
     async (request, reply) => {
       const device = request.device;
       if (!limiters.snapshotReserve.hit(String(device.id))) {
         throw new HttpError(429, 'TOO_MANY_REQUESTS', '领取过于频繁，请稍后再试');
       }
       const t = now();
-      const garment = deviceGarments(db, t).find((g) => g.id === request.body.garmentId);
+      promoteDue(db, t);
+      const hideMilli = toMilli(getPointsConfig(db).hideThreshold);
+      const garment = findVisibleGarment.get(request.body.garmentId, t, hideMilli, device.merchant_id, device.merchant_id, device.merchant_id);
       if (!garment) throw new HttpError(404, 'GARMENT_NOT_FOUND', '服饰不存在或已下架');
 
       const expiresAt = t + SNAPSHOT_TTL_MS;
@@ -92,7 +98,7 @@ export default async function deviceSnapshotRoutes(app, { ctx }) {
         created = db.transaction(() => {
           if (codeTaken.get({ code, now: t, voidBefore: t - UPLOAD_WINDOW_MS })) return null;
           try {
-            const r = insert.run(token, code, garment.id, garment.merchantId, device.id, t, expiresAt);
+            const r = insert.run(token, code, garment.id, garment.merchant_id, device.id, t, expiresAt);
             return { id: Number(r.lastInsertRowid), code, token };
           } catch (error) {
             if (isUniqueViolation(error)) return null;
@@ -114,7 +120,7 @@ export default async function deviceSnapshotRoutes(app, { ctx }) {
   // 上传合成图：只能传本设备预约的快照、只能传一次、预约 10 分钟内
   app.put(
     '/device/snapshots/:id/image',
-    { preValidation: deviceAuth, schema: { params: idParams } },
+    { preValidation: auth, schema: { params: idParams } },
     async (request) => {
       const load = () =>
         db.prepare('SELECT * FROM snapshot WHERE id = ? AND device_id = ?').get(request.params.id, request.device.id);
@@ -133,12 +139,16 @@ export default async function deviceSnapshotRoutes(app, { ctx }) {
       const key = await storage.put('snapshots', file, image.ext);
       const t = now();
       // 条件更新防并发重复上传：只有还没图、未清理、仍在上传窗口内才写入
-      const r = db
+      const r = db.transaction(() => {
+        const result = db
         .prepare(
           `UPDATE snapshot SET image_key = ?
             WHERE id = ? AND image_key IS NULL AND purged_at IS NULL AND created_at > ? AND expires_at > ?`,
         )
         .run(key, request.params.id, t - UPLOAD_WINDOW_MS, t);
+        if (result.changes) claimCoupon(db, request.params.id, t);
+        return result;
+      })();
       if (!r.changes) {
         await storage.remove(key).catch(() => {});
         check(load(), t);

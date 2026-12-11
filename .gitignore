@@ -13,3 +13,18 @@ data/
 Thumbs.db
 .vscode/
 .idea/
+logs/
+__pycache__/
+*.pyc
+
+# build outputs
+dist-buyout/
+apps/android/.gradle/
+apps/android/.kotlin/
+apps/android/build/
+apps/android/app/build/
+
+# local working files (not shared)
+.superpowers/
+discuss/
+/tmp/

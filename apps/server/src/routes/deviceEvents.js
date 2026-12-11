@@ -1,6 +1,5 @@
-import { HttpError } from '../lib/http.js';
+import { deviceAuthFor, requireBound } from '../lib/deviceGuard.js';
 import { EVENT_TYPES, ingestEvents } from '../lib/stats.js';
-import { sha256 } from '../lib/tokens.js';
 
 const id = { type: 'integer', minimum: 1 };
 
@@ -18,6 +17,8 @@ const eventsBody = {
         type: 'object',
         required: ['seq', 'type', 'ts'],
         additionalProperties: false,
+        allOf: [{ if: { properties: { type: { const: 'garment_impression' } } },
+          then: { required: ['garmentId', 'viewKey'] } }],
         properties: {
           seq: { type: 'integer', minimum: 0 },
           type: { type: 'string', enum: EVENT_TYPES },
@@ -25,11 +26,13 @@ const eventsBody = {
           ts: { type: 'integer', minimum: 0 },
           merchantId: id,
           garmentId: id,
+          viewKey: { type: 'string', pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' },
           garmentIds: { type: 'array', maxItems: 50, items: id },
           snapshotId: id,
           // 上报原值，汇总时按口径截断（品牌停留、试穿单次 10 分钟）
           durationMs: { type: 'integer', minimum: 0, maximum: 24 * 3600_000 },
           questionKey: { type: 'string', maxLength: 64 },
+          sourceKey: { type: 'string', enum: ['', 'male', 'female', 'kid', 'hot', 'ai', 'fun', 'other'] },
         },
       },
     },
@@ -42,20 +45,12 @@ const eventsBody = {
  */
 export default async function deviceEventRoutes(app, { ctx }) {
   const { db, now } = ctx;
+  const auth = [deviceAuthFor(ctx), async (request) => { requireBound(request); }];
 
-  async function deviceAuth(request) {
-    const match = /^Bearer\s+(\S+)$/.exec(request.headers.authorization ?? '');
-    if (!match) throw new HttpError(401, 'DEVICE_UNAUTHENTICATED', '缺少设备凭证');
-    const device = db.prepare('SELECT * FROM device WHERE secret_hash = ?').get(sha256(match[1]));
-    if (!device) throw new HttpError(401, 'DEVICE_UNAUTHENTICATED', '设备凭证无效');
-    db.prepare('UPDATE device SET last_seen_at = ? WHERE id = ?').run(now(), device.id);
-    if (device.status !== 'bound') throw new HttpError(403, 'DEVICE_NOT_BOUND', '设备未绑定或已停用');
-    request.device = device;
-  }
-
-  app.post('/device/events', { preValidation: deviceAuth, schema: { body: eventsBody } }, async (request) =>
+  app.post('/device/events', { preValidation: auth, schema: { body: eventsBody } }, async (request) =>
     ingestEvents(db, {
       deviceId: request.device.id,
+      scopeMerchantId: request.device.merchant_id,
       sessionId: request.body.sessionId,
       events: request.body.events,
       now: now(),

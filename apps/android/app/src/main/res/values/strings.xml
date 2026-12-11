@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">闪裳Live</string>
+    <string name="device_admin_description">闪裳Live 广告机 Kiosk 管控（支持 Lock Task 强锁屏、静默重启与空闲自动更新）</string>
+</resources>

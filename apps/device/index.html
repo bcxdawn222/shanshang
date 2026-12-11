@@ -8,9 +8,16 @@
     <link rel="apple-touch-icon" href="/logo.png" />
     <title>闪裳Live</title>
   </head>
-  <body class="theme-black">
+  <body class="theme-white">
+    <!-- 保留历史装饰层节点，当前白色主题隐藏该层。 -->
+    <div class="ambient" aria-hidden="true">
+      <div class="ambient-nebula"></div>
+      <div class="ambient-stars ambient-stars-1"></div>
+      <div class="ambient-stars ambient-stars-2"></div>
+    </div>
     <main id="app">
-      <h1 class="brand" id="brand">闪裳Live</h1>
+      <h1 class="brand" id="brand"><span class="brand-name">闪裳Live</span></h1>
+      <button type="button" id="lang-toggle" class="btn lang-toggle" aria-label="切换语言 / Switch Language">EN</button>
       <section id="view" class="view" aria-live="polite"></section>
     </main>
     <div id="toast" class="toast" role="status" hidden></div>

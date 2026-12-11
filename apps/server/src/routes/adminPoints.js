@@ -8,11 +8,15 @@ import {
   getPointsConfig,
   isHidden,
   queryLedger,
+  consumptionSummary,
+  sponsorBalanceAlerts,
   toMilli,
   toPoints,
   updatePointsConfig,
 } from '../lib/points.js';
 import { sendWorkbook, shanghaiDay, spreadsheetXml } from '../lib/stats.js';
+import { readImage, shanghaiTime } from '../lib/routeHelpers.js';
+import { packages, packageSchema, savePackages } from '../payments/catalog.ts';
 
 const idParams = {
   type: 'object',
@@ -37,6 +41,7 @@ const ledgerQuery = {
   properties: {
     merchantId: { type: 'integer', minimum: 1 },
     type: { type: 'string', enum: LEDGER_TYPES },
+    view: { type: 'string', enum: ['raw', 'sessions'], default: 'raw' },
     page: { type: 'integer', minimum: 1, default: 1 },
     pageSize: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
   },
@@ -53,8 +58,7 @@ const ledgerExportQuery = {
 };
 export const LEDGER_EXPORT_MAX = 10_000;
 const LEDGER_TYPE_TEXT = { ADMIN_ADD: '平台加积分', ADMIN_DEDUCT: '平台扣积分', TRYON_CONSUME: '试穿消耗', REFUND: '退还' };
-// 毫秒时间戳 → 北京时间 YYYY-MM-DD HH:mm:ss
-const shanghaiTime = (ms) => new Date(ms + 8 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+const RECHARGE_MEDIA_RE = /^media\/recharge\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]+)?$/;
 
 const configBody = {
   type: 'object',
@@ -63,26 +67,15 @@ const configBody = {
   properties: {
     pointsPerMinute: { type: 'number', minimum: 0.01, maximum: 100 },
     hideThreshold: { type: 'number', minimum: 0, maximum: 100_000 },
-    xmaxRatio: { type: 'string', maxLength: 20 },
+    computeRatio: { type: 'string', maxLength: 20 },
     rechargeContact: { type: 'string', maxLength: 200 },
-    // 空串、站内媒体路径或 http(s) 地址
-    rechargeQrUrl: { type: 'string', maxLength: 500, pattern: '^(|media/[A-Za-z0-9/._-]+|https?://\\S+)$' },
+    // 空串、单层站内收款码路径或 http(s) 地址（禁止 .. 与跨目录路径）
+    rechargeQrUrl: { type: 'string', maxLength: 500, pattern: '^(|media/recharge/[A-Za-z0-9_-]+(\\.[A-Za-z0-9]+)?|https?://\\S+)$' },
     tryonMaxMinutes: { type: 'integer', minimum: 1, maximum: 30 },
     idleMinutes: { type: 'integer', minimum: 1, maximum: 60 },
+    rechargePackages: { type: 'array', maxItems: 30, items: packageSchema },
   },
 };
-
-/** 读取 multipart 里名为 image 的图片 */
-async function readImage(request) {
-  if (!request.isMultipart()) throw new HttpError(400, 'BAD_REQUEST', '请用表单上传');
-  let file = null;
-  for await (const part of request.parts()) {
-    if (part.type !== 'file') continue;
-    const buf = await part.toBuffer();
-    if (part.fieldname === 'image' && !file) file = buf;
-  }
-  return file;
-}
 
 // 总后台积分：商家余额、手动加扣、流水、积分配置、收款码（PT-01~06、SET-02~03）
 export default async function adminPointsRoutes(app, { ctx }) {
@@ -91,6 +84,9 @@ export default async function adminPointsRoutes(app, { ctx }) {
 
   const audit = (request, action, targetType, targetId, detail) =>
     writeAudit(db, { actorId: request.account.id, action, targetType, targetId, detail, ip: request.ip, now: now() });
+
+  // 工作台顶部：正在替别的商家付积分的商家余额偏低时提醒（被代付商家自己看不到余额）
+  app.get('/admin/points/sponsor-alerts', async () => ({ items: sponsorBalanceAlerts(db) }));
 
   app.get('/admin/points/merchants', async () => {
     const config = getPointsConfig(db);
@@ -172,23 +168,29 @@ export default async function adminPointsRoutes(app, { ctx }) {
   });
 
   app.get('/admin/points/ledger', { schema: { querystring: ledgerQuery } }, async (request) => {
-    const { merchantId = null, type = null, page, pageSize } = request.query;
-    return queryLedger(db, { merchantId, type, page, pageSize });
+    const { merchantId = null, type = null, page, pageSize, view } = request.query;
+    return { ...queryLedger(db, { merchantId, type, page, pageSize, view }),
+      summary: merchantId === null ? null : consumptionSummary(db, merchantId, now()) };
   });
 
   // 导出积分流水（.xls），筛选同列表，新的在前，最多 LEDGER_EXPORT_MAX 行
   app.get('/admin/points/ledger/export', { schema: { querystring: ledgerExportQuery } }, async (request, reply) => {
     const { merchantId = null, type = null } = request.query;
+    const clauses = [];
+    const args = [];
+    if (merchantId !== null) { clauses.push('l.merchant_id = ?'); args.push(merchantId); }
+    if (type !== null) { clauses.push('l.type = ?'); args.push(type); }
+    const whereSql = clauses.length ? `WHERE ${clauses.join(' AND ')}` : '';
     const rows = db
       .prepare(
         `SELECT l.*, m.brand_name, g.title AS garment_title
            FROM point_ledger l
            JOIN merchant m ON m.account_id = l.merchant_id
            LEFT JOIN garment g ON g.id = l.garment_id
-          WHERE (@merchantId IS NULL OR l.merchant_id = @merchantId) AND (@type IS NULL OR l.type = @type)
-          ORDER BY l.id DESC LIMIT @limit`,
+          ${whereSql}
+          ORDER BY l.id DESC LIMIT ?`,
       )
-      .all({ merchantId, type, limit: LEDGER_EXPORT_MAX });
+      .all(...args, LEDGER_EXPORT_MAX);
     const xml = spreadsheetXml([
       {
         name: '积分流水',
@@ -213,20 +215,30 @@ export default async function adminPointsRoutes(app, { ctx }) {
     return sendWorkbook(reply, xml, `积分流水_${shanghaiDay(now())}.xls`);
   });
 
-  app.get('/admin/points/config', async () => getPointsConfig(db));
+  app.get('/admin/points/config', async () => ({ ...getPointsConfig(db), rechargePackages: packages(db) }));
 
   app.put('/admin/points/config', { schema: { body: configBody } }, async (request) => {
     const patch = { ...request.body };
-    for (const k of ['xmaxRatio', 'rechargeContact']) {
+    for (const k of ['computeRatio', 'rechargeContact']) {
       if (patch[k] !== undefined) patch[k] = patch[k].trim();
     }
-    const changed = db.transaction(() => {
+    const { changed, config } = db.transaction(() => {
+      if (patch.rechargePackages !== undefined) savePackages(db, patch.rechargePackages);
+      if (patch.pointsPerMinute !== undefined && patch.pointsPerMinute !== 1 &&
+          (packages(db).some(p => p.enabled) || db.prepare('SELECT 1 FROM recharge_order LIMIT 1').get())) {
+        throw new HttpError(400, 'RATE_IN_USE', '在线充值启用或存在充值订单时，每分钟扣费须保持1积分');
+      }
+      if (patch.rechargePackages?.some(p => p.enabled) &&
+          (patch.pointsPerMinute ?? getPointsConfig(db).pointsPerMinute) !== 1) {
+        throw new HttpError(400, 'RATE_IN_USE', '启用39元/小时充值前须将每分钟扣费设为1积分');
+      }
       const fields = updatePointsConfig(db, patch, now());
+      if (patch.rechargePackages !== undefined) fields.push('rechargePackages');
       audit(request, 'points.config', 'setting', '', { changed: fields });
-      return fields;
+      return { changed: fields, config: { ...getPointsConfig(db), rechargePackages: packages(db) } };
     })();
     request.log.info({ changed }, 'points config updated');
-    return getPointsConfig(db);
+    return config;
   });
 
   // 上传充值收款码：按文件头识别类型，存到 media/recharge/，旧图删除
@@ -235,19 +247,23 @@ export default async function adminPointsRoutes(app, { ctx }) {
     if (!file?.length) throw new HttpError(400, 'BAD_REQUEST', '请选择收款码图片');
     const image = detectImage(file);
     if (!image) throw new HttpError(400, 'UNSUPPORTED_MEDIA', '只支持 JPG、PNG、WebP 图片');
-    const old = getPointsConfig(db).rechargeQrUrl;
     const key = await storage.put('recharge', file, image.ext);
     const url = `media/${key}`;
+    let old = '';
     try {
-      db.transaction(() => {
+      old = db.transaction(() => {
+        const prev = getPointsConfig(db).rechargeQrUrl;
         updatePointsConfig(db, { rechargeQrUrl: url }, now());
         audit(request, 'points.config', 'setting', '', { changed: ['rechargeQrUrl'] });
+        return prev;
       })();
     } catch (error) {
-      await storage.remove(key);
+      await storage.remove(key).catch(() => {});
       throw error;
     }
-    if (old.startsWith('media/recharge/')) await storage.remove(old.slice('media/'.length)).catch(() => {});
+    if (RECHARGE_MEDIA_RE.test(old) && old !== url) {
+      await storage.remove(old.slice('media/'.length)).catch(() => {});
+    }
     return getPointsConfig(db);
   });
 }

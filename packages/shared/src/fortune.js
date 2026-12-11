@@ -54,21 +54,34 @@ const pad2 = (n) => String(n).padStart(2, '0');
 export function fortune({ dateStr, month, day, module = 'fortune', library } = {}) {
   if (typeof dateStr !== 'string' || !DATE_RE.test(dateStr)) throw new RangeError(`日期格式应为 YYYY-MM-DD：${dateStr}`);
   const zodiac = zodiacOf(month, day);
-  const lib = { ...DEFAULT_FORTUNE_LIBRARY, ...library };
+  const lib = {
+    ...DEFAULT_FORTUNE_LIBRARY,
+    ...library,
+    templates: { ...DEFAULT_FORTUNE_LIBRARY.templates, ...(library?.templates ?? {}) },
+    slots: { ...DEFAULT_FORTUNE_LIBRARY.slots, ...(library?.slots ?? {}) },
+  };
   const rng = seededRng(dateStr, `${pad2(month)}-${pad2(day)}`, module);
 
   // 调用 rng 的顺序固定，保证确定性
   const stars = { overall: pick(rng, STAR_TABLE), love: pick(rng, STAR_TABLE), career: pick(rng, STAR_TABLE) };
-  const luckyColor = pick(rng, lib.luckyColors);
+  const luckyList = Array.isArray(lib.luckyColors) && lib.luckyColors.length
+    ? lib.luckyColors : DEFAULT_FORTUNE_LIBRARY.luckyColors;
+  const luckyColor = pick(rng, luckyList);
   const tier = stars.overall >= 4 ? 'high' : stars.overall === 3 ? 'mid' : 'low';
-  const templates = lib.templates[tier]?.length ? lib.templates[tier] : Object.values(lib.templates).flat();
+  const tierRaw = Array.isArray(lib.templates?.[tier])
+    ? lib.templates[tier].filter((t) => typeof t === 'string' && t)
+    : [];
+  const tierList = tierRaw.length
+    ? tierRaw
+    : Object.values(lib.templates ?? {}).flat().filter((t) => typeof t === 'string' && t);
+  const templates = tierList.length ? tierList : DEFAULT_FORTUNE_LIBRARY.templates[tier];
   const template = pick(rng, templates);
 
   const text = template.replace(/\{(\w+)\}/g, (raw, slot) => {
     if (slot === 'zodiac') return zodiac.name;
     if (slot === 'color') return luckyColor.label;
     const words = lib.slots?.[slot];
-    return words?.length ? pick(rng, words) : raw;
+    return Array.isArray(words) && words.length ? pick(rng, words) : raw;
   });
 
   return { zodiac, stars, text, luckyColor };

@@ -4,11 +4,16 @@ import { errorMessage, request } from './api.js';
 const TTL_MS = 60_000;
 let cache = null;
 
-export async function loadGarments({ force = false } = {}) {
+export async function loadGarments({ force = false, signal } = {}) {
   if (!force && cache && Date.now() - cache.at < TTL_MS) return cache.items;
-  const { status, data } = await request('device/garments');
+  let result;
+  try { result = await request('device/garments', { signal }); }
+  catch (error) { if (!force && cache) return cache.items; throw error; }
+  const { status, data } = result;
   if (status !== 200) throw new Error(errorMessage(data, `获取服饰失败（${status}）`));
-  const items = Array.isArray(data?.items) ? data.items : [];
+  if (signal?.aborted) throw new DOMException('资料同步已暂停', 'AbortError');
+  if (!Array.isArray(data?.items)) throw new Error('服饰列表格式不正确');
+  const items = data.items;
   cache = { at: Date.now(), items };
   return items;
 }

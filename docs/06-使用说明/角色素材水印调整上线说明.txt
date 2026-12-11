@@ -1,0 +1,47 @@
+﻿# 角色素材水印调整上线说明
+
+更新时间：2026-11-08 13:34，Asia/Singapore。
+
+## 本次调整
+
+- 游戏“03生化危机4艾达王”：去掉人物左侧“A.墨汐”文字，左下加入用户第三张参考截图中的“RESIDENT EVIL 4”游戏标识。标识取自同批里昂原图，没有重新绘制文字。
+- 卡通风十五张图片：去掉右下“豆包 AI 生成”文字及阴影。
+- 全部保持原图尺寸和人物构图，非编辑区域像素完全一致。修补区域使用邻近背景估计，不代表恢复水印之前的原始像素。
+- 已于2026-11-08 13:32通过原有角色图片接口上线，展示图和上游参考图同步替换。设备重新进入角色列表，或刷新页面后可查看新图。
+- 角色名称、启用状态、排序、设备分配和素材来源记录未改；原始素材及 AI 生成属性记录保留。未修改业务代码或收费，没有启动付费生成。
+
+## 查看图片
+
+艾达王完整输出：
+`D:\Desktop\赛博换装\shanshang\logs\character-image-edit-20261108\images\015.png`
+
+十六张结果总览：
+`D:\Desktop\赛博换装\shanshang\logs\character-image-edit-20261108\review.jpg`
+
+每张水印区域前后对照，左为原图、右为处理后：
+`D:\Desktop\赛博换装\shanshang\logs\character-image-edit-20261108\details-before-after.png`
+
+输出哈希及原图对应清单：
+`D:\Desktop\赛博换装\shanshang\logs\character-image-edit-20261108\manifest.json`
+
+原始导入清单保持不变：
+`D:\Desktop\赛博换装\shanshang\logs\character-images-20261107\manifest.json`
+
+## 备份与核验
+
+生产应用版本保持 `20261108-095521-device-monitor`，本次仅更新数据库中的图片地址及对应素材文件，不需要重启服务。
+
+服务器替换前数据库备份：
+`/var/lib/shanshang/imports/character-image-edit-20261108/before-1794115940800.db`
+
+服务器旧素材配置：
+`/var/lib/shanshang/imports/character-image-edit-20261108/before-assets.json`
+
+旧图片文件未删除。需要回退时仅按旧素材配置恢复对应图片字段，不用旧数据库覆盖上线后的交易和设备数据。
+
+已完成16张本地尺寸/像素范围检查、线上原图哈希匹配、替换后公开展示图及上游图片逐张SHA256检查，以及数据库完整性和外键检查。其他素材、角色业务字段及设备内容分配未变。这些为主智能体实际执行检查，不称为独立审计。
+
+发布日志：
+`D:\Desktop\赛博换装\shanshang\logs\character-image-edit-20261108-133211.log`
+
+未执行真实角色生成，因此本次图片校验不代表角色生成效果或现场流畅度验收。

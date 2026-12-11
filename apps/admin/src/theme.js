@@ -8,9 +8,9 @@ const KEY = 'sl_merchant_theme';
 
 function read() {
   try {
-    return localStorage.getItem(KEY) === 'dark' ? 'dark' : 'light';
+    return localStorage.getItem(KEY) === 'light' ? 'light' : 'dark';
   } catch {
-    return 'light';
+    return 'dark';
   }
 }
 
@@ -18,6 +18,7 @@ export const merchantTheme = ref(read());
 
 /** 按当前角色应用主题：只有商家后台才可能是暗色 */
 export function applyTheme(role) {
+  document.documentElement.classList.toggle('merchant-console', role === 'merchant');
   document.documentElement.classList.toggle('dark', role === 'merchant' && merchantTheme.value === 'dark');
 }
 

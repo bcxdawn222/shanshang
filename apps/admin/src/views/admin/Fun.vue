@@ -1,6 +1,7 @@
 <template>
   <div>
-    <el-tabs v-model="tab">
+    <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
+    <el-tabs v-else v-model="tab">
       <!-- ---------- 星座轮盘 ---------- -->
       <el-tab-pane label="星座轮盘映射" name="wheel">
         <div class="page-head">
@@ -197,6 +198,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 // 共享默认值：未配置时在页面上展示并作为编辑起点（与设备端回落一致）
 import { DEFAULT_FORTUNE_LIBRARY, DEFAULT_RECOMMEND_OPTIONS, DEFAULT_ZODIAC_WHEEL, ZODIACS } from '../../../../../packages/shared/src/index.js';
 import { api } from '../../api.js';
+import LoadError from '../../components/LoadError.vue';
 import { useDirtyGuard } from '../../composables/useDirtyGuard.js';
 
 // 与服务端 lib/fun.js 的限制一致
@@ -225,6 +227,8 @@ const clone = (v) => JSON.parse(JSON.stringify(v));
 const tab = ref('wheel');
 const zodiac = ref(ZODIACS[0].key);
 const loading = ref(false);
+const loaded = ref(false);
+const loadError = ref('');
 const busy = ref('');
 const dicts = ref([]);
 const wheel = reactive({});
@@ -287,8 +291,10 @@ async function load() {
     setFortune(f.value);
     Object.keys(SECTIONS).forEach(markSaved);
     markClean();
+    loaded.value = true;
+    loadError.value = '';
   } catch (e) {
-    ElMessage.error(e.message);
+    loadError.value = e.message || '加载失败';
   } finally {
     loading.value = false;
   }
@@ -318,6 +324,7 @@ function wheelPayload() {
 }
 
 async function saveWheel() {
+  if (busy.value || !loaded.value) return;
   let body;
   try {
     body = wheelPayload();
@@ -339,6 +346,7 @@ async function saveWheel() {
 }
 
 async function saveOptions() {
+  if (busy.value || !loaded.value) return;
   for (const [group, text] of Object.entries(GROUPS)) {
     if (!options[group].length) return ElMessage.warning(`${text}至少保留一项`);
   }
@@ -402,6 +410,7 @@ function fortunePayload() {
 }
 
 async function saveFortune() {
+  if (busy.value || !loaded.value) return;
   let body;
   try {
     body = fortunePayload();
@@ -429,6 +438,7 @@ const RESETS = {
 };
 
 async function reset(which) {
+  if (busy.value || !loaded.value) return;
   const { name, path, state, set } = RESETS[which];
   const ok = await ElMessageBox.confirm(`恢复「${name}」为系统默认值？当前自定义内容会被清除。`, '恢复默认', { type: 'warning' }).catch(() => false);
   if (!ok) return;

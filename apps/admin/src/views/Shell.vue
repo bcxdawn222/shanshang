@@ -1,23 +1,25 @@
 <template>
-  <el-container class="shell">
+  <el-container class="shell" :class="{ 'merchant-shell': !isAdmin }">
     <!-- 键盘用户跳过侧栏菜单；平时视觉隐藏，获得焦点才显示 -->
-    <a href="#main" class="skip-link" @click.prevent="focusMain">跳到主内容</a>
-    <el-aside width="200px" class="aside">
+    <a href="#main" class="skip-link" @click.prevent="focusMain">{{ at('跳到主内容', 'Skip to main content') }}</a>
+    <el-aside :width="isAdmin ? '200px' : '240px'" class="aside">
       <Brand class="aside-brand" />
-      <div class="role">{{ isAdmin ? '总后台' : '商家后台' }}</div>
+      <div class="role">
+        {{ isAdmin ? at('总后台', 'Admin Console') : at('商家后台', 'Merchant Portal') }}{{ isBuyout ? at(' · 买断款', ' · Buyout') : '' }}
+      </div>
       <!-- 相关栏目合并成分组，点开再选二级功能；当前页所在分组默认展开 -->
-      <el-menu :default-active="route.path" :default-openeds="openeds" router class="menu">
+      <el-menu :default-active="activeMenu" :default-openeds="openeds" router class="menu">
         <template v-for="m in menus" :key="m.path || m.title">
           <el-sub-menu v-if="m.children" :index="m.title">
             <template #title>
               <el-icon><component :is="m.icon" /></el-icon>
-              <span>{{ m.title }}</span>
+              <span>{{ trNavTitle(m.title) }}</span>
             </template>
-            <el-menu-item v-for="c in m.children" :key="c.path" :index="c.path">{{ c.title }}</el-menu-item>
+            <el-menu-item v-for="c in m.children" :key="c.path" :index="c.path">{{ trNavTitle(c.title) }}</el-menu-item>
           </el-sub-menu>
           <el-menu-item v-else :index="m.path">
             <el-icon><component :is="m.icon" /></el-icon>
-            <span>{{ m.title }}</span>
+            <span>{{ trNavTitle(m.title) }}</span>
           </el-menu-item>
         </template>
       </el-menu>
@@ -31,7 +33,7 @@
             v-if="isMobile"
             link
             class="nav-toggle"
-            aria-label="打开菜单"
+            :aria-label="at('打开菜单', 'Open menu')"
             :aria-expanded="drawerOpen ? 'true' : 'false'"
             aria-controls="mobile-nav"
             @click="drawerOpen = true"
@@ -40,51 +42,66 @@
           </el-button>
           <!-- 面包屑：分组 / 页面；窄屏或不属于分组时只显示页面名，避免挤压汉堡按钮 -->
           <el-breadcrumb v-if="!isMobile && crumbGroup" separator="/" class="title crumbs">
-            <el-breadcrumb-item>{{ crumbGroup }}</el-breadcrumb-item>
-            <el-breadcrumb-item>{{ route.meta.title }}</el-breadcrumb-item>
+            <el-breadcrumb-item>{{ trNavTitle(crumbGroup) }}</el-breadcrumb-item>
+            <el-breadcrumb-item>{{ trNavTitle(route.meta.title) }}</el-breadcrumb-item>
           </el-breadcrumb>
-          <span v-else class="title">{{ route.meta.title }}</span>
+          <span v-else class="title">{{ trNavTitle(route.meta.title) }}</span>
         </template>
         <template #right>
           <div class="user">
+            <el-button
+              size="small"
+              round
+              class="lang-btn"
+              :aria-label="at('切换为英文', 'Switch to Chinese')"
+              @click="toggleAdminLocale"
+            >
+              {{ adminLocale === 'en' ? (overseasCopy ? 'ZH' : '中文') : 'EN' }}
+            </el-button>
             <!-- SET-04：商家后台黑 / 白主题，只影响后台自身 -->
             <el-switch
-              v-if="!isAdmin"
+              v-if="!isAdmin && !isOverseas"
               :model-value="merchantTheme === 'dark'"
               inline-prompt
               :active-icon="Moon"
               :inactive-icon="Sunny"
-              aria-label="切换黑 / 白主题"
+              :aria-label="at('切换黑 / 白主题', 'Toggle Light / Dark Theme')"
               @change="(v) => setMerchantTheme(v ? 'dark' : 'light')"
             />
             <!-- 竖线把主题开关和账号 / 退出分开，避免误点 -->
-            <span v-if="!isAdmin" class="user-sep" aria-hidden="true"></span>
-            <span class="user-name">{{ store.account?.nickname || store.account?.username }}</span>
-            <el-button link type="primary" class="logout" @click="onLogout">退出</el-button>
+            <span v-if="!isAdmin && !isOverseas" class="user-sep" aria-hidden="true"></span>
+            <span class="user-name" :title="accountName"><template v-if="!isAdmin">{{ at('欢迎！', 'Hi, ') }}</template>{{ accountName }}</span>
+            <el-button v-if="!isOverseas" link type="primary" class="switch-role" :icon="SwitchIcon" :title="at('切换身份', 'Switch Role')" @click="switchRole">{{ at('切换身份', 'Switch Role') }}</el-button>
+            <el-button v-if="isOverseas" link type="primary" @click="router.push(isAdmin ? '/admin/password' : '/merchant/password')">{{ at('修改密码', 'Password') }}</el-button>
+            <el-button link type="primary" class="logout" @click="onLogout">{{ at('退出', 'Sign Out') }}</el-button>
           </div>
         </template>
       </GlassNavbar>
       <el-main id="main" ref="mainRef" tabindex="-1" class="main">
+        <div v-if="!isAdmin && !isOverseas && settingsChild" class="settings-back">
+          <el-button link :icon="ArrowLeft" @click="router.push('/merchant/settings')">{{ at('返回设置', 'Back to Settings') }}</el-button>
+          <span>{{ trNavTitle(route.meta.title) }}</span>
+        </div>
         <router-view />
       </el-main>
     </el-container>
     <!-- 手机端抽屉菜单：默认 append-to-body，不受顶栏 backdrop-filter 影响；菜单数据与侧栏共用 menus / openeds -->
-    <el-drawer v-if="isMobile" v-model="drawerOpen" append-to-body direction="ltr" size="240px" title="菜单" class="nav-drawer">
+    <el-drawer v-if="isMobile" v-model="drawerOpen" append-to-body direction="ltr" size="240px" :title="at('菜单', 'Menu')" class="nav-drawer">
       <div id="mobile-nav">
         <Brand class="aside-brand" />
-        <div class="role">{{ isAdmin ? '总后台' : '商家后台' }}</div>
-        <el-menu :default-active="route.path" :default-openeds="openeds" router class="menu">
+        <div class="role">{{ isAdmin ? at('总后台', 'Admin Console') : at('商家后台', 'Merchant Portal') }}{{ isBuyout ? at(' · 买断款', ' · Buyout') : '' }}</div>
+        <el-menu :default-active="activeMenu" :default-openeds="openeds" router class="menu">
           <template v-for="m in menus" :key="m.path || m.title">
             <el-sub-menu v-if="m.children" :index="m.title">
               <template #title>
                 <el-icon><component :is="m.icon" /></el-icon>
-                <span>{{ m.title }}</span>
+                <span>{{ trNavTitle(m.title) }}</span>
               </template>
-              <el-menu-item v-for="c in m.children" :key="c.path" :index="c.path">{{ c.title }}</el-menu-item>
+              <el-menu-item v-for="c in m.children" :key="c.path" :index="c.path">{{ trNavTitle(c.title) }}</el-menu-item>
             </el-sub-menu>
             <el-menu-item v-else :index="m.path">
               <el-icon><component :is="m.icon" /></el-icon>
-              <span>{{ m.title }}</span>
+              <span>{{ trNavTitle(m.title) }}</span>
             </el-menu-item>
           </template>
         </el-menu>
@@ -95,38 +112,53 @@
 
 <script setup>
 import {
-  ChatDotRound,
+  ArrowLeft,
   Coin,
   DataLine,
   Expand,
   HomeFilled,
-  Key,
   MagicStick,
   Monitor,
   Moon,
   Picture,
   Setting,
+  Lock,
   Shop,
   Stamp,
   Sunny,
+  Switch as SwitchIcon,
   User,
-  Wallet,
 } from '@element-plus/icons-vue';
 import { computed, nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue';
+import { ElMessage } from 'element-plus';
 import { useRoute, useRouter } from 'vue-router';
 import Brand from '../components/Brand.vue';
 import { GlassNavbar } from '../components/glass/index.js';
+import { useLowPointsJump } from '../composables/useLowPointsJump';
+import { useComputeBalanceAlert } from '../composables/useComputeBalanceAlert';
+import { adminOverseasRoutes } from '../api/overseas';
 import { logout, store } from '../store.js';
 import { applyTheme, merchantTheme, setMerchantTheme } from '../theme.js';
+import { adminLocale, at, toggleAdminLocale, trNavTitle } from '../i18n.ts';
 
 const route = useRoute();
+const isBuyout = import.meta.env.VITE_PRODUCT_EDITION === 'buyout';
 const router = useRouter();
 const isAdmin = computed(() => store.account?.role === 'admin');
+const isOverseas = computed(() => store.edition.uiMode === 'overseas');
+const overseasCopy = computed(() => isOverseas.value || route.path === '/admin/overseas-settings');
+const accountName = computed(() => {
+  const name = store.account?.nickname || store.account?.username;
+  return overseasCopy.value && isAdmin.value && name === '超级管理员' ? at('超级管理员', 'Administrator') : name;
+});
+useLowPointsJump(() => store.account?.role === 'merchant', () => store.edition.uiMode);
+// 总后台：算力账户余额低于阈值时弹窗；海外版菜单里没有积分管理页，只提示不跳转
+useComputeBalanceAlert(() => store.account?.role === 'admin', () => !isOverseas.value);
 // 总后台始终白色；商家后台按本地保存的主题
 watchEffect(() => applyTheme(store.account?.role));
 
 // 菜单只是入口，权限以服务端为准；有 children 的是分组（二级菜单）
-const menus = computed(() =>
+const domesticMenus = computed(() =>
   isAdmin.value
     ? [
         { path: '/admin/dashboard', title: '工作台', icon: HomeFilled },
@@ -146,6 +178,7 @@ const menus = computed(() =>
             { path: '/admin/devices', title: '设备管理' },
             { path: '/admin/ads', title: '广告素材' },
             { path: '/admin/playlists', title: '播放列表' },
+            { path: '/admin/character-ads', title: '角色广告浮窗' },
           ],
         },
         {
@@ -155,6 +188,8 @@ const menus = computed(() =>
             { path: '/admin/hot', title: '热门榜' },
             { path: '/admin/dramas', title: '短剧专题' },
             { path: '/admin/fun', title: '玩法配置' },
+            { path: '/admin/consumer-content', title: '线上款式与角色' },
+            { path: '/admin/size-charts', title: '品牌尺码表' },
           ],
         },
         {
@@ -162,10 +197,12 @@ const menus = computed(() =>
           icon: Coin,
           children: [
             { path: '/admin/points', title: '积分管理' },
+            { path: '/admin/consumer-orders', title: '顾客订单与结算' },
             { path: '/admin/snapshots', title: '快照核销' },
           ],
         },
         { path: '/admin/stats', title: '数据统计', icon: DataLine },
+        { path: '/admin/security', title: '安全中心', icon: Lock },
         {
           title: '系统设置',
           icon: Setting,
@@ -181,21 +218,26 @@ const menus = computed(() =>
     : [
         { path: '/merchant/home', title: '账号概览', icon: User },
         { path: '/merchant/garments', title: '我的服饰', icon: Picture },
-        { path: '/merchant/points', title: '积分与充值', icon: Wallet },
-        { path: '/merchant/redeem', title: '核销', icon: Stamp },
+        { path: '/merchant/size-charts', title: '品牌尺码表', icon: MagicStick },
         { path: '/merchant/stats', title: '数据统计', icon: DataLine },
-        {
-          title: '帮助与反馈',
-          icon: ChatDotRound,
-          children: [
-            { path: '/merchant/contact', title: '联系我们' },
-            { path: '/merchant/feedback', title: '留言反馈' },
-            { path: '/merchant/tip', title: '打赏作者' },
-          ],
-        },
-        { path: '/merchant/password', title: '修改密码', icon: Key },
+        { path: '/merchant/devices', title: '我的设备', icon: Monitor },
+        { path: '/merchant/redeem', title: '促销核销', icon: Stamp },
+        { path: '/merchant/settings', title: '设置', icon: Setting },
       ],
 );
+const menus = computed(() => {
+  if (!isOverseas.value) return domesticMenus.value;
+  if (!isAdmin.value) return [
+    { path: '/merchant/overseas/upload', title: '服饰上传', icon: Picture },
+    { path: '/merchant/overseas/points', title: '积分看板与充值', icon: Coin },
+    { path: '/merchant/overseas/boost', title: '加速训练', icon: MagicStick },
+  ];
+  return domesticMenus.value.flatMap(m => m.children ? m.children.map(c => ({ ...c, icon: m.icon })) : [m])
+    .filter(m => adminOverseasRoutes.includes(m.path))
+    .concat([{ path: '/admin/overseas-settings', title: '海外与加速配置', icon: Setting }]);
+});
+const settingsChild = computed(() => /^\/merchant\/(profile|points|password|contact|feedback|tip)$/.test(route.path));
+const activeMenu = computed(() => !isAdmin.value && !isOverseas.value && settingsChild.value ? '/merchant/settings' : route.path);
 
 // 当前页所在的分组默认展开
 const openeds = computed(() =>
@@ -236,10 +278,32 @@ watch(
   () => nextTick(focusMain),
 );
 
+let loggingOut = false;
 async function onLogout() {
+  if (loggingOut) return;
+  loggingOut = true;
   const role = store.account?.role ?? 'merchant';
-  await logout();
-  router.replace(`/${role}/login`);
+  try {
+    await logout();
+  } catch (error) {
+    ElMessage.error(error.message);
+  } finally {
+    loggingOut = false;
+  }
+  await router.replace(`/${role}/login`);
+}
+async function switchRole() {
+  if (loggingOut) return;
+  loggingOut = true;
+  const nextRole = isAdmin.value ? 'merchant' : 'admin';
+  try {
+    await logout();
+  } catch (error) {
+    ElMessage.error(error.message);
+  } finally {
+    loggingOut = false;
+  }
+  await router.replace(`/${nextRole}/login`);
 }
 </script>
 
@@ -322,6 +386,14 @@ async function onLogout() {
   margin-right: -4px;
   color: var(--el-text-color-primary);
 }
+.nav-toggle.el-button.is-link {
+  flex: 0 0 44px;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+}
 .title {
   font-size: 15px;
   font-weight: 600;
@@ -331,10 +403,15 @@ async function onLogout() {
   display: flex;
   align-items: center;
   gap: 12px;
-  height: 40px;
+  height: 44px;
   font-size: 14px;
   line-height: 20px;
   color: var(--el-text-color-regular);
+}
+.user :deep(.el-switch) {
+  min-width: 44px;
+  height: 44px;
+  justify-content: center;
 }
 .user-sep {
   width: 1px;
@@ -349,9 +426,19 @@ async function onLogout() {
   white-space: nowrap;
 }
 /* 退出按钮给足点击区域（link 按钮默认没有高度） */
-.logout {
-  height: 32px;
-  padding: 0 4px;
+.user .logout {
+  flex: 0 0 auto;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+}
+.user .switch-role {
+  flex: 0 0 auto;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 8px;
 }
 /* 面包屑字号沿用标题；分组名用次要色，当前页用主色 */
 .crumbs {
@@ -371,6 +458,9 @@ async function onLogout() {
   left: 8px;
   top: 8px;
   z-index: 100;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   padding: 8px 12px;
   border-radius: 8px;
   background: var(--el-color-primary);
@@ -391,12 +481,32 @@ async function onLogout() {
 }
 /* 手机扫码核销时窄屏打开：收起侧栏，只留顶栏和内容 */
 @media (max-width: 768px) {
+  .shell {
+    --el-component-size: 44px;
+  }
   .aside {
     display: none;
   }
   /* 顶栏左右边距跟内容区一起收到 12px */
   .header {
     --glass-navbar-padding: 0 12px;
+    gap: 8px;
+  }
+  .header :deep(.g-nav__center:empty) {
+    display: none;
+  }
+  .header :deep(.g-nav__brand) {
+    min-width: 0;
+    flex-shrink: 1;
+    gap: 8px;
+  }
+  .title {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nav-toggle {
+    flex-shrink: 0;
   }
   :deep(.el-main) {
     padding: 12px;
@@ -405,7 +515,17 @@ async function onLogout() {
     gap: 8px;
   }
   .user-name {
-    max-width: 96px;
+    display: none;
+  }
+  .user .switch-role {
+    width: 44px;
+    min-width: 44px;
+    padding: 0;
+    font-size: 0;
+  }
+  .user .switch-role :deep(.el-icon) {
+    margin: 0;
+    font-size: 16px;
   }
 }
 </style>

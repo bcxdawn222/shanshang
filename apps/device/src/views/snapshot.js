@@ -3,14 +3,13 @@ import { button, h, toast } from '../dom.js';
 import { bindTap } from '../tap.js';
 import { trackEvent } from '../events.js';
 import { glassModal } from '../glass.js';
+import { L } from '../i18n.ts';
 
 /**
- * 试穿中“扫码领优惠”（RDM-01，接口见 docs/03-接口与集成/Phase5-接口约定.md §2）：
- *   点按钮 → 确认层“扫码将保存您的试穿照片” → 确认后立即截取远端换装画面当前帧
+ * 试穿结束时暂存一帧换装画面。顾客确认领券后才上传。
  *   → POST /api/device/snapshots 预约短码 → Canvas 合成（画面 + 店铺/品牌、商品名、短码、折扣）
  *   → PUT /api/device/snapshots/:id/image 上传 JPEG → 显示二维码层，30 秒自动关闭。
- * 只截取 SDK 已渲染的换装结果画面，不做人脸检测、不采集任何身份信息。
- * 全程不碰试穿会话，显示期间试穿和计费照常进行；失败只提示，不自动重试（避免刷接口）。
+ * 截取当前显示的上游生成视频，不做本地头部拼接。
  */
 const QR_SECONDS = 30;
 const MAX_EDGE = 1600; // 合成图长边上限
@@ -22,7 +21,7 @@ const FONT = "-apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif";
 class SnapError extends Error {}
 
 /**
- * 截取远端画面当前帧，按屏幕上的显示区域（cover 裁切）裁成和顾客看到的一致。
+ * 截取完整远端画面；屏幕 cover 适配可能裁边，保存照片仍保留完整原始输出。
  * SDK（火山 RTC）把远端流渲染成 remote 容器里的 <video>（srcObject 为 MediaStream，一般不受跨域污染）；
  * 兼容将来改成 <canvas> 渲染。若画面被污染，getImageData 会抛 SecurityError，这里提前探测。
  */
@@ -34,30 +33,14 @@ function captureFrame(remote) {
   if (!source || !sw || !sh || (isVideo && source.readyState < 2)) {
     throw new SnapError('画面还没准备好，请稍候再试');
   }
-  // 按容器宽高比做 cover 裁切
-  const box = remote.getBoundingClientRect();
-  let cx = 0;
-  let cy = 0;
-  let cw = sw;
-  let ch = sh;
-  if (box.width > 0 && box.height > 0) {
-    const target = box.width / box.height;
-    if (sw / sh > target) {
-      cw = Math.round(sh * target);
-      cx = Math.round((sw - cw) / 2);
-    } else {
-      ch = Math.round(sw / target);
-      cy = Math.round((sh - ch) / 2);
-    }
-  }
   // 合成后长边（含信息条）不超过 MAX_EDGE
-  const scale = Math.min(1, MAX_EDGE / Math.max(cw, ch + cw * BAR_RATIO));
+  const scale = Math.min(1, MAX_EDGE / Math.max(sw, sh + sw * BAR_RATIO));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.floor(cw * scale));
-  canvas.height = Math.max(1, Math.floor(ch * scale));
+  canvas.width = Math.max(1, Math.floor(sw * scale));
+  canvas.height = Math.max(1, Math.floor(sh * scale));
   const ctx = canvas.getContext('2d');
   try {
-    ctx.drawImage(source, cx, cy, cw, ch, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(source, 0, 0, sw, sh, 0, 0, canvas.width, canvas.height);
     ctx.getImageData(0, 0, 1, 1); // 受污染时抛 SecurityError
   } catch (error) {
     console.error('[snapshot] 截帧失败', error);
@@ -183,30 +166,27 @@ function qrImage(svg) {
   });
 }
 
-/**
- * onScreenGarment()：当前已上屏的服饰（未上屏 / 换装中 / 断线时返回 null）。
- * 返回 { button, layers, sync, dispose }：button 放进角标，layers 放进试穿根节点，
- * 试穿页阶段变化时调 sync()，离开试穿页时调 dispose()。
- */
-export function createSnapshotFlow({ remote, onScreenGarment }) {
+export function createSnapshotFlow(remote) {
   let busy = false;
   let disposed = false;
   let qrTimer = null;
+  let result = null;
+  let controller = null;
 
-  const btn = h('button', { type: 'button', class: 'badge-qr', 'aria-label': '扫码领优惠' }, '扫码领优惠');
+  const btn = h('button', { type: 'button', class: 'badge-qr', 'aria-label': L('扫码领优惠', 'Scan for Coupon') }, L('扫码领优惠', 'Scan for Coupon'));
 
   // 确认层（玻璃弹层；右上角关闭等同取消）
   const confirmModal = glassModal({
-    title: '扫码将保存您的试穿照片',
+    title: L('扫码将保存您的试穿照片', 'Save Your Try-On Photo'),
     class: 'snap-layer',
     onClose: () => closeConfirm(),
     children: [
-      h('p', { class: 'snap-tip' }, '只保存当前试穿画面，用于领取到店优惠'),
+      h('p', { class: 'snap-tip' }, L('只保存本轮试穿结果，用于领取到店优惠', 'Only this look is saved so you can claim the in-store offer.')),
       h(
         'div',
         { class: 'snap-actions' },
-        button('取消', () => closeConfirm(), 'btn btn-ghost'),
-        button('确认', () => void run(), 'btn btn-primary'),
+        button(L('取消', 'Cancel'), () => closeConfirm(), 'btn btn-ghost'),
+        button(L('确认', 'Confirm'), () => void run(), 'btn btn-primary'),
       ),
     ],
   });
@@ -215,25 +195,27 @@ export function createSnapshotFlow({ remote, onScreenGarment }) {
   // 二维码层：二维码本身保持纯白不透明底（.snap-qr），方便扫码
   const qrBox = h('div', { class: 'snap-qr' });
   const qrCode = h('p', { class: 'snap-code' });
+  const qrId = h('p', { class: 'snap-id' });
   const qrCount = h('p', { class: 'snap-count' });
   const qrModal = glassModal({
-    title: '微信扫码保存试穿照片',
+    title: L('微信扫码保存试穿照片', 'Scan QR to Save Photo'),
     class: 'snap-layer',
     onClose: () => closeQr(),
     children: [
       qrBox,
-      h('p', { class: 'snap-tip' }, '核销码'),
+      h('p', { class: 'snap-tip' }, L('核销码', 'Coupon Code')),
       qrCode,
-      h('p', { class: 'snap-tip' }, '7 天内到店出示核销'),
-      h('div', { class: 'snap-actions' }, button('关闭', () => closeQr(), 'btn btn-ghost')),
+      qrId,
+      h('p', { class: 'snap-tip' }, L('7 天内到店出示核销', 'Show in store within 7 days')),
+      h('div', { class: 'snap-actions' }, button(L('关闭', 'Close'), () => closeQr(), 'btn btn-ghost')),
       qrCount,
     ],
   });
   const qrLayer = qrModal.el;
 
   function sync() {
-    btn.disabled = disposed || busy || !onScreenGarment();
-    btn.textContent = busy ? '生成中…' : '扫码领优惠';
+    btn.disabled = disposed || busy || !result;
+    btn.textContent = busy ? L('生成中…', 'Generating…') : L('扫码领优惠', 'Scan for Coupon');
   }
 
   function setBusy(next) {
@@ -253,43 +235,50 @@ export function createSnapshotFlow({ remote, onScreenGarment }) {
     qrBox.replaceChildren();
   }
 
-  function showQr(img, code) {
+  function showQr({ img, code, id }) {
     closeQr();
     qrBox.replaceChildren(img);
     qrCode.textContent = code;
+    qrId.textContent = L(`编号 #${id}`, `Ref #${id}`);
     let left = QR_SECONDS;
-    qrCount.textContent = `${left} 秒后自动关闭`;
+    qrCount.textContent = L(`${left} 秒后自动关闭`, `Closes in ${left}s`);
     qrModal.open();
     qrTimer = setInterval(() => {
       left -= 1;
-      if (left > 0) qrCount.textContent = `${left} 秒后自动关闭`;
+      if (left > 0) qrCount.textContent = L(`${left} 秒后自动关闭`, `Closes in ${left}s`);
       else closeQr();
     }, 1000);
   }
 
   bindTap(btn, () => {
-    if (busy || disposed) return;
-    if (!onScreenGarment()) {
-      toast('请等试穿画面出来后再领取');
+    if (busy || disposed || !result) return;
+    if (result.coupon) {
+      showQr(result.coupon);
       return;
     }
-    setBusy(true); // 确认层打开期间也算占用，防止连点
-    confirmModal.open();
+    openConfirmation();
   });
 
+  function openConfirmation() {
+    if (busy || disposed || !result || confirmModal.isOpen() || qrModal.isOpen()) return false;
+    setBusy(true); // 确认层打开期间也算占用，防止连点
+    confirmModal.open();
+    return true;
+  }
+
   async function run() {
-    if (disposed || !confirmModal.isOpen()) return;
+    if (disposed || !confirmModal.isOpen() || !result) return;
+    const completed = result;
+    const { garment, frame } = completed;
     confirmModal.close();
-    const garment = onScreenGarment();
-    if (!garment) {
-      setBusy(false);
-      toast('正在换装，请稍后再领取');
-      return;
-    }
+    controller?.abort();
+    const myController = new AbortController();
+    controller = myController;
     try {
-      const frame = captureFrame(remote); // 确认那一刻的画面
-      const { status, data } = await request('device/snapshots', { method: 'POST', body: { garmentId: garment.id } });
-      if (disposed) return;
+      const { status, data } = await request('device/snapshots', {
+        method: 'POST', body: { garmentId: garment.id }, signal: myController.signal,
+      });
+      if (completed !== result || myController.signal.aborted) return;
       if (status !== 200 && status !== 201) throw new SnapError(reserveMessage(status, data));
       if (!data?.id || !data?.code) throw new SnapError('领取失败，请稍后再试');
       trackEvent('snapshot_create', { snapshotId: data.id, garmentId: garment.id });
@@ -297,33 +286,62 @@ export function createSnapshotFlow({ remote, onScreenGarment }) {
       if (!img) throw new SnapError('二维码生成失败，请稍后再试');
 
       const blob = await encode(compose(frame, garment, String(data.code)));
-      if (disposed) return;
+      if (completed !== result || myController.signal.aborted) return;
       const form = new FormData();
       form.append('image', blob, 'snapshot.jpg');
-      const up = await request(`device/snapshots/${encodeURIComponent(data.id)}/image`, { method: 'PUT', form });
-      if (disposed) return;
+      const up = await request(`device/snapshots/${encodeURIComponent(data.id)}/image`, {
+        method: 'PUT', form, signal: myController.signal,
+      });
+      if (completed !== result || myController.signal.aborted) return;
       if (up.status < 200 || up.status >= 300) throw new SnapError(uploadMessage(up.status, up.data));
-      showQr(img, String(data.code));
+      completed.coupon = { img, code: String(data.code), id: data.id };
+      showQr(completed.coupon);
     } catch (error) {
-      if (disposed) return;
+      if (completed !== result || myController.signal.aborted || error?.name === 'AbortError') return;
       if (error instanceof SnapError) toast(error.message);
       else {
         console.error('[snapshot]', error);
         toast(error instanceof TypeError ? '网络异常，请稍后再试' : '领取失败，请稍后再试');
       }
     } finally {
-      if (!disposed) setBusy(false);
+      if (controller === myController) controller = null;
+      if (completed === result) setBusy(false);
     }
+  }
+
+  function reset() {
+    controller?.abort();
+    controller = null;
+    result = null;
+    closeConfirm();
+    closeQr();
+  }
+
+  function complete(garment) {
+    if (disposed || !garment) return;
+    try {
+      result = { garment, frame: captureFrame(remote), coupon: null };
+    } catch (error) {
+      console.warn('[snapshot] 无法保存本轮试穿画面', error);
+    }
+    sync();
   }
 
   function dispose() {
     if (disposed) return;
     disposed = true;
-    confirmModal.close();
-    closeQr();
-    sync();
+    reset();
   }
 
   sync();
-  return { button: btn, layers: [confirmLayer, qrLayer], sync, dispose };
+  return {
+    button: btn,
+    layers: [confirmLayer, qrLayer],
+    canSnapshot: () => !disposed && Boolean(result),
+    isBusy: () => !disposed && (busy || confirmModal.isOpen() || qrModal.isOpen()),
+    openConfirmation,
+    reset,
+    complete,
+    dispose,
+  };
 }

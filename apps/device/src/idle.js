@@ -1,24 +1,53 @@
-import { getDeviceConfig } from './config.js';
+import { loadIdentity } from './api.js';
+import { getIdleAdSettings } from './config.js';
 
 /**
- * 空闲计时：任意 pointer 事件重置，超过 config.idleMinutes 无操作调用 onIdle。
- * 时长每次重置时读取，后台改了配置下一次操作后即生效。
+ * 触屏、鼠标、按键或滚动重置空闲计时。
  */
-const EVENTS = ['pointerdown', 'pointermove', 'pointerup'];
+const DISCRETE_EVENTS = ['pointerdown', 'pointerup', 'keydown'];
+const THROTTLED_EVENTS = ['pointermove', 'wheel', 'scroll'];
+const THROTTLE_MS = 500;
 
 let current = null;
 
 /** 手动重新开始计时：试穿结束（含超时自动结束，没有触屏事件）后调用，PLY-03 */
 export function resetIdle() {
-  current?.reset();
+  current?.reset(true);
 }
 
 export function startIdleWatch(onIdle) {
   let timer = null;
+  let lastResetAt = 0;
+  let cachedSettings = null;
 
-  function reset() {
+  function loadSettings() {
+    const identity = loadIdentity();
+    cachedSettings = getIdleAdSettings(identity?.shellCode || identity?.code || '');
+    return cachedSettings;
+  }
+
+  function reset(refreshSettings = false) {
     clearTimeout(timer);
-    timer = setTimeout(fire, getDeviceConfig().idleMinutes * 60_000);
+    lastResetAt = performance.now();
+    const settings = refreshSettings || !cachedSettings ? loadSettings() : cachedSettings;
+    timer = settings.enabled ? setTimeout(fire, settings.seconds * 1000) : null;
+  }
+
+  function onThrottledActivity() {
+    if (performance.now() - lastResetAt < THROTTLE_MS) return;
+    reset(false);
+  }
+
+  function onDiscreteActivity() {
+    reset(false);
+  }
+
+  function onRefreshSettings() {
+    const prev = cachedSettings;
+    const next = loadSettings();
+    if (!prev || prev.enabled !== next.enabled || prev.seconds !== next.seconds) {
+      reset(false);
+    }
   }
 
   function fire() {
@@ -27,11 +56,14 @@ export function startIdleWatch(onIdle) {
     } catch (error) {
       console.error('[idle]', error);
     }
-    reset(); // 继续计时：在播放页里 onIdle 自己判断不重复进入
+    reset(true); // 继续计时：在播放页里 onIdle 自己判断不重复进入
   }
 
-  for (const type of EVENTS) window.addEventListener(type, reset, { capture: true, passive: true });
-  reset();
+  for (const type of DISCRETE_EVENTS) window.addEventListener(type, onDiscreteActivity, { capture: true, passive: true });
+  for (const type of THROTTLED_EVENTS) window.addEventListener(type, onThrottledActivity, { capture: true, passive: true });
+  window.addEventListener('storage', onRefreshSettings);
+  window.addEventListener('shanshang:data-sync', onRefreshSettings);
+  reset(true);
   current = { reset };
   return current;
 }

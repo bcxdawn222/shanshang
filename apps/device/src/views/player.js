@@ -1,14 +1,15 @@
-import { logoSrc } from '../api.js';
-import { getDeviceConfig } from '../config.js';
+import { loadIdentity, logoSrc } from '../api.js';
+import { getDeviceConfig, getIdleAdSettings } from '../config.js';
 import { h } from '../dom.js';
-import { getPlaylist, mediaSource, refreshPlaylist } from '../playlist.js';
+import { getPlaylist, mediaSource } from '../playlist.js';
 import { startDeviceSession } from '../session.js';
+import { L } from '../i18n.ts';
 
 /**
  * 待机播放页：视频 / 图片混排按顺序循环，两个图层交替淡入。
- *   图片停留 seconds 秒；视频 muted + playsinline + autoplay，播完即切。
+ *   图片停留 seconds 秒；视频按本机广告音量自动播放，播完即切。
  *   素材优先读 Cache Storage（断网可播），列表变化（version 不同）时从头播新列表。
- *   列表为空或素材全部加载失败时显示平台名 / Logo 待机画面，定时看本地列表是否有了内容。
+ *   有素材时铺满屏幕；列表为空或素材全部加载失败时保留品牌栏，广告区留空并定时重试。
  * 触摸屏幕立即回到首页；离开时开启新的设备会话。本页不连接摄像头。
  */
 const FADE_MS = 800;
@@ -39,15 +40,13 @@ function loadImage(slot, src) {
   return withTimeout(img.decode(), LOAD_TIMEOUT_MS).then(() => img);
 }
 
-function loadVideo(slot, src) {
+function loadVideo(slot, src, volume) {
   const video = document.createElement('video');
   video.className = 'player-media';
-  video.muted = true;
-  video.defaultMuted = true;
+  video.volume = volume / 100;
+  video.muted = volume === 0;
   video.playsInline = true;
-  video.autoplay = true;
   video.preload = 'auto';
-  video.setAttribute('muted', '');
   video.setAttribute('playsinline', '');
   video.setAttribute('disablepictureinpicture', '');
   slot.append(video);
@@ -56,9 +55,16 @@ function loadVideo(slot, src) {
     video.addEventListener('error', () => reject(new Error('视频无法播放')), { once: true });
   });
   video.src = src;
-  return withTimeout(ready, LOAD_TIMEOUT_MS)
-    .then(() => video.play())
-    .then(() => video);
+  return withTimeout(ready.then(async () => {
+    try {
+      await video.play();
+    } catch (error) {
+      // 普通浏览器可能禁止有声自动播放，此时保留画面轮播。
+      if (error?.name !== 'NotAllowedError' || video.muted) throw error;
+      video.muted = true;
+      await video.play();
+    }
+  }), LOAD_TIMEOUT_MS).then(() => video);
 }
 
 export const playerEntry = {
@@ -72,16 +78,31 @@ export const playerEntry = {
     let front = 0;
     let token = 0;
     let timer = null;
+    let waitingForPlaylist = false;
 
     const slots = [h('div', { class: 'player-slot' }), h('div', { class: 'player-slot' })];
     const revokes = [null, null];
-    const standby = h('div', { class: 'player-standby', hidden: true });
-    const stage = h('div', { class: 'player', 'aria-label': '待机播放，触摸屏幕开始' }, slots, standby);
+    const cfg = getDeviceConfig();
+    const identity = loadIdentity();
+    const { volume } = getIdleAdSettings(identity?.shellCode || identity?.code || '');
+    const start = h('button', { class: 'player-start', type: 'button' }, L('触摸屏幕，开始实时试穿', 'Touch screen to start live try-on'));
+    const header = h(
+      'header',
+      { class: 'player-header' },
+      h('div', { class: 'player-brand' },
+        h('img', { src: logoSrc(cfg.logoUrl), alt: '', draggable: 'false' }),
+        h('span', { class: 'player-name' }, cfg.platformName),
+      ),
+      start,
+    );
+    const stage = h('section', { class: 'player', 'aria-label': L('待机播放', 'Standby Showcase') },
+      header, h('div', { class: 'player-ads' }, slots),
+    );
     root.append(stage);
 
-    // 触摸即回首页：按下就离开，首页按钮收不到这次 pointerdown，不会误触发
+    // 等完整 click 再切页，避免触屏产生的 click 落到刚打开的首页入口。
     const exit = () => nav.home();
-    stage.addEventListener('pointerdown', exit);
+    stage.addEventListener('click', exit);
 
     function clearSlot(i) {
       for (const v of slots[i].querySelectorAll('video')) {
@@ -95,19 +116,13 @@ export const playerEntry = {
     }
 
     function showStandby() {
+      waitingForPlaylist = true;
       clearTimeout(timer);
       token += 1;
       slots.forEach((slot, i) => {
         slot.classList.remove('show');
         clearSlot(i);
       });
-      const cfg = getDeviceConfig();
-      standby.replaceChildren(
-        h('img', { class: 'standby-logo', src: logoSrc(cfg.logoUrl), alt: '', draggable: 'false' }),
-        h('p', { class: 'standby-name' }, cfg.platformName),
-        h('p', { class: 'standby-tip' }, '触摸屏幕，开始实时试穿'),
-      );
-      standby.hidden = false;
       timer = setTimeout(restart, STANDBY_CHECK_MS);
     }
 
@@ -130,6 +145,7 @@ export const playerEntry = {
       }
       if (!list.items.length || failures >= list.items.length) return showStandby();
 
+      waitingForPlaylist = false;
       index = (index + 1) % list.items.length;
       const item = list.items[index];
       const my = ++token;
@@ -140,10 +156,9 @@ export const playerEntry = {
         if (disposed || my !== token) return source.revoke();
         revokes[back] = source.revoke;
         const el =
-          item.type === 'video' ? await loadVideo(slots[back], source.src) : await loadImage(slots[back], source.src);
+          item.type === 'video' ? await loadVideo(slots[back], source.src, volume) : await loadImage(slots[back], source.src);
         if (disposed || my !== token) return;
 
-        standby.hidden = true;
         slots[back].classList.add('show');
         slots[front].classList.remove('show');
         const old = front;
@@ -157,7 +172,9 @@ export const playerEntry = {
           timer = setTimeout(next, item.seconds * 1000);
         } else {
           const done = () => {
-            if (my === token) void next();
+            if (my !== token) return;
+            el.pause();
+            void next();
           };
           el.addEventListener('ended', done, { once: true });
           el.addEventListener('error', done, { once: true });
@@ -174,16 +191,17 @@ export const playerEntry = {
 
     void next();
     // 进入时顺带刷新一次列表；当前在待机画面而新列表有内容就立即开播
-    void refreshPlaylist().then(() => {
-      if (!disposed && !standby.hidden) restart();
-    });
+    const onSync = () => { if (!disposed && waitingForPlaylist && getPlaylist().items.length) restart(); };
+    window.addEventListener('shanshang:data-sync', onSync);
+    window.dispatchEvent(new Event('shanshang:sync-request'));
 
     return () => {
       disposed = true;
+      window.removeEventListener('shanshang:data-sync', onSync);
       active = false;
       token += 1;
       clearTimeout(timer);
-      stage.removeEventListener('pointerdown', exit);
+      stage.removeEventListener('click', exit);
       clearSlot(0);
       clearSlot(1);
       startDeviceSession();

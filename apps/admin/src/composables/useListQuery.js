@@ -40,6 +40,19 @@ export function useListQuery(rows, fields, filters = {}) {
     if (typeof v === 'string' && (!values || values.includes(v))) r.value = v;
   }
 
+  let focusTimer = null;
+
+  function applyFromRoute() {
+    if (route.path !== path) return;
+    const nextQ = typeof route.query.q === 'string' ? route.query.q : '';
+    if (keyword.value !== nextQ) keyword.value = nextQ;
+    for (const { key, ref: r, values, def } of entries) {
+      const v = route.query[key];
+      const next = typeof v === 'string' && (!values || values.includes(v)) ? v : def;
+      if (r.value !== next) r.value = next;
+    }
+  }
+
   // 同步到 URL：保留其他 query，只覆盖本页管理的键
   function syncUrl() {
     if (route.path !== path) return; // 已离开本页
@@ -58,7 +71,8 @@ export function useListQuery(rows, fields, filters = {}) {
     // Shell 在 fullPath 变化后会把焦点移到 el-main；这里只是改 query，焦点还给原控件，避免打字时输入框失焦
     const active = document.activeElement;
     router.replace({ query }).finally(() => {
-      setTimeout(() => {
+      clearTimeout(focusTimer);
+      focusTimer = setTimeout(() => {
         if (active && active !== document.activeElement && document.contains(active)) active.focus({ preventScroll: true });
       });
     });
@@ -71,7 +85,11 @@ export function useListQuery(rows, fields, filters = {}) {
     timer = setTimeout(syncUrl, 300);
   });
   watch(() => entries.map((e) => e.ref.value), syncUrl);
-  onBeforeUnmount(() => clearTimeout(timer));
+  watch(() => route.query, applyFromRoute);
+  onBeforeUnmount(() => {
+    clearTimeout(timer);
+    clearTimeout(focusTimer);
+  });
 
   const terms = computed(() => keyword.value.trim().toLowerCase().split(/\s+/).filter(Boolean));
 

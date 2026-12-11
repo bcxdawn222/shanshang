@@ -108,11 +108,17 @@ export async function purgeExpiredSnapshots(ctx) {
       ORDER BY id LIMIT 500`,
   );
   const mark = db.prepare('UPDATE snapshot SET purged_at = ? WHERE id = ? AND purged_at IS NULL');
+  const markBatch = db.transaction((ids) => {
+    let count = 0;
+    for (const id of ids) count += mark.run(t, id).changes;
+    return count;
+  });
   let purged = 0;
   let lastId = 0;
   for (;;) {
     const rows = select.all(t, t - UPLOAD_WINDOW_MS, lastId);
     if (!rows.length) break;
+    const doneIds = [];
     for (const r of rows) {
       lastId = r.id;
       if (r.image_key) {
@@ -122,8 +128,9 @@ export async function purgeExpiredSnapshots(ctx) {
           continue;
         }
       }
-      purged += mark.run(t, r.id).changes;
+      doneIds.push(r.id);
     }
+    if (doneIds.length) purged += markBatch(doneIds);
   }
   return { purged };
 }

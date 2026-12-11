@@ -130,7 +130,8 @@ test('快照主流程：预约→上传→快照页→lookup→核销→重复 4
   const lk = await s.lookup(s.m1, { code: snap.code });
   assert.equal(lk.statusCode, 200, lk.body);
   const view = lk.json();
-  assert.deepEqual(Object.keys(view).sort(), ['code', 'createdAt', 'expiresAt', 'garmentTitle', 'id', 'imageUrl', 'redeemedAt', 'state']);
+  assert.deepEqual(Object.keys(view).sort(), ['code', 'coupon', 'createdAt', 'expiresAt', 'garmentTitle', 'id', 'imageUrl', 'redeemedAt', 'state']);
+  assert.equal(view.coupon, null);
   assert.equal(view.state, 'valid');
   assert.equal(view.imageUrl, `/s/${token}/image`);
   assert.equal((await s.lookup(s.m1, { token })).json().id, snap.id);
@@ -162,7 +163,8 @@ test('快照主流程：预约→上传→快照页→lookup→核销→重复 4
 
   const rec = (await s.inject('GET', '/api/merchant/redemptions?page=1&pageSize=20', s.m1.cookie)).json();
   assert.equal(rec.total, 1);
-  assert.deepEqual(Object.keys(rec.items[0]).sort(), ['code', 'createdAt', 'garmentTitle', 'id', 'redeemedAt']);
+  assert.deepEqual(Object.keys(rec.items[0]).sort(), ['code', 'coupon', 'createdAt', 'garmentTitle', 'id', 'operatorId', 'redeemedAt']);
+  assert.equal(rec.items[0].operatorId, s.m1.id);
   assert.equal((await s.inject('GET', '/api/merchant/redemptions', m2.cookie)).json().total, 0);
 
   const list = await s.inject('GET', `/api/admin/snapshots?merchantId=${s.m1.id}&state=redeemed`, s.admin);
@@ -180,6 +182,40 @@ test('快照主流程：预约→上传→快照页→lookup→核销→重复 4
   // 未知令牌 404
   assert.equal((await s.h.app.inject({ method: 'GET', url: '/s/AAAAAAAAAAAAAAAAAAAAAAAA' })).statusCode, 404);
   assert.equal((await s.h.app.inject({ method: 'GET', url: '/s/AAAAAAAAAAAAAAAAAAAAAAAA/image' })).statusCode, 404);
+});
+
+test('仅统计每张有效券的首次扫码，扫码和核销独立', async (t) => {
+  const s = await setup();
+  t.after(() => s.h.close());
+  const other = await s.merchant('shop02', '其他店铺');
+  const gid = await s.garment(s.m1);
+  const dev = await s.device();
+  const records = async (merchant = s.m1, query = '') =>
+    (await s.inject('GET', `/api/merchant/redemptions${query}`, merchant.cookie)).json();
+  const first = (await s.reserve(dev, gid)).json();
+  const second = (await s.reserve(dev, gid)).json();
+  const url = ({ url }) => `/s/${s.tokenOf(url)}`;
+  const scan = (snap) => s.inject('POST', `${url(snap)}/scan`);
+
+  assert.equal((await scan(first)).statusCode, 204);
+  assert.equal((await records()).scannedTotal, 0, '未生成的券不计数');
+  assert.equal((await s.upload(dev, first.id)).statusCode, 200);
+  assert.equal((await s.upload(dev, second.id)).statusCode, 200);
+  const page = await s.inject('GET', url(first));
+  assert.match(page.body, new RegExp(`编号 #${first.id}`));
+  assert.match(page.headers['content-security-policy'], /script-src 'sha256-/);
+  assert.equal((await records()).scannedTotal, 0, '只预取页面不会计数');
+  await Promise.all([scan(first), scan(first)]);
+  assert.equal((await records()).scannedTotal, 1);
+  await scan(second);
+  assert.equal((await records()).scannedTotal, 2);
+  assert.equal((await records()).total, 0);
+  assert.equal((await records(other)).scannedTotal, 0);
+  assert.equal((await records(s.m1, '?keyword=不存在')).scannedTotal, 0);
+  assert.equal((await s.redeem(s.m1, { code: first.code })).statusCode, 200);
+  await scan(first);
+  assert.equal((await records()).scannedTotal, 2);
+  assert.equal((await records()).total, 1);
 });
 
 test('7 天过期：核销 410、页面显示已过期、清理删除图片', async (t) => {
@@ -298,7 +334,8 @@ test('权限：未登录 401、设备未绑定 403、服饰不可见 404', async
   // 下架后不可见
   await s.inject('POST', `/api/merchant/garments/${gid}/offline`, s.m1.cookie, {});
   const visible = (await s.h.app.inject({ method: 'GET', url: '/api/device/garments', headers: bearer(dev.token) })).json().items;
-  if (!visible.some((g) => g.id === gid)) assert.equal((await s.reserve(dev, gid)).statusCode, 404);
+  assert.equal(visible.some((g) => g.id === gid), false);
+  assert.equal((await s.reserve(dev, gid)).statusCode, 404);
 });
 
 test('快照页 HTML 转义：服饰名含 <script> 不原样输出', async (t) => {

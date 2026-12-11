@@ -29,6 +29,8 @@
       </div>
     </div>
 
+    <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
+    <template v-else>
     <!-- 指标卡：点击切换下方趋势图的指标，当前指标高亮；首次加载显示骨架 -->
     <el-row v-loading="loading && loaded" :gutter="16" class="block metrics">
       <el-col v-for="c in CARDS" :key="c.key" :xs="24" :sm="8" :lg="4">
@@ -55,10 +57,10 @@
       </el-col>
     </el-row>
 
-    <el-card shadow="never" class="block">
+    <el-card shadow="never" class="block trend-panel">
       <template #header>
         <div class="chart-head">
-          <span>按日趋势（北京时间）</span>
+          <span>每日趋势（北京时间）</span>
           <el-radio-group v-model="metric" size="small" class="metric-switch">
             <el-radio-button v-for="c in CARDS" :key="c.key" :value="c.key">{{ c.label }}</el-radio-button>
           </el-radio-group>
@@ -70,14 +72,27 @@
           <el-skeleton-item variant="rect" style="width: 100%; height: 220px" />
         </template>
       </el-skeleton>
-      <StatsChart
-        v-else
-        :data="chartData"
-        :label="current.label"
-        :integer="!current.duration"
-        :format="current.duration ? fmtDuration : String"
-        empty-text="所选日期范围内暂无数据，可调整日期或筛选条件"
-      />
+      <div v-else class="trend-charts">
+        <section>
+          <h3 v-if="!admin">每日{{ current.label }}</h3>
+          <StatsChart
+            :data="chartData"
+            :label="current.label"
+            :integer="!current.duration"
+            :format="current.duration ? fmtDuration : String"
+            empty-text="所选日期范围内暂无数据，可调整日期或筛选条件"
+          />
+        </section>
+        <section v-if="!admin" class="daily-tryon">
+          <h3>每日 AI 推荐次数</h3>
+          <StatsChart
+            :data="data.daily.map((d) => ({ day: d.day, value: d.recommendCount }))"
+            label="AI 推荐次数"
+            kind="bar"
+            empty-text="所选日期范围内暂无推荐数据"
+          />
+        </section>
+      </div>
     </el-card>
 
     <el-card v-if="admin" shadow="never" class="block">
@@ -96,10 +111,10 @@
       </el-table>
     </el-card>
 
-    <el-card shadow="never" class="block">
+    <el-card shadow="never" class="block garment-breakdown">
       <template #header>按服饰</template>
       <el-skeleton v-if="!loaded" :rows="4" animated />
-      <el-table v-else :data="data.byGarment" border stripe>
+      <el-table v-else :data="data.byGarment" :max-height="admin ? undefined : 360" border stripe>
         <el-table-column label="服饰" min-width="160" show-overflow-tooltip>
           <template #default="{ row }">
             {{ row.garmentTitle || `服饰 #${row.garmentId}` }}
@@ -115,6 +130,7 @@
         </template>
       </el-table>
     </el-card>
+    </template>
   </div>
 </template>
 
@@ -124,6 +140,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { api, apiDownload } from '../api.js';
 import { fmtDuration } from '../store.js';
+import LoadError from './LoadError.vue';
 import StatsChart from './StatsChart.vue';
 
 const props = defineProps({
@@ -161,6 +178,7 @@ const metric = ref('tryonCount');
 const loading = ref(false);
 // 首次请求结束前显示骨架；之后刷新用遮罩，避免布局跳动
 const loaded = ref(false);
+const loadError = ref('');
 const exporting = ref(false);
 const data = ref({ totals: {}, daily: [], byGarment: [], byMerchant: [] });
 const merchants = ref([]);
@@ -190,21 +208,26 @@ function checkRange() {
   return true;
 }
 
+let loadSeq = 0;
 async function load() {
   if (!checkRange()) return;
+  const seq = ++loadSeq;
   loading.value = true;
   try {
-    data.value = await api(base.value, { query: query() });
-  } catch (e) {
-    ElMessage.error(e.message);
-  } finally {
-    loading.value = false;
+    const res = await api(base.value, { query: query() });
+    if (seq !== loadSeq) return;
+    data.value = res;
+    loadError.value = '';
     loaded.value = true;
+  } catch (e) {
+    if (seq === loadSeq) loadError.value = e.message || '加载失败';
+  } finally {
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
 async function onExport() {
-  if (!checkRange()) return;
+  if (exporting.value || !checkRange()) return;
   exporting.value = true;
   try {
     await apiDownload(`${base.value}/export`, { query: query(), filename: '数据统计.xls' });

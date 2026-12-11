@@ -1,6 +1,7 @@
 import { ElMessageBox } from 'element-plus';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
+import { store } from '../store.js';
 
 /**
  * 未保存离开提示。
@@ -18,16 +19,16 @@ export function useDirtyGuard(getter) {
   }
 
   async function confirmLeave() {
-    if (!dirty.value) return true;
+    if (!dirty.value || !store.account) return true;
     return ElMessageBox.confirm('有未保存的修改，确定离开？', '未保存', { type: 'warning' })
       .then(() => true)
       .catch(() => false);
   }
 
-  onBeforeRouteLeave(confirmLeave);
+  onBeforeRouteLeave(() => confirmLeave());
 
   function onBeforeUnload(e) {
-    if (!dirty.value) return;
+    if (!store.account || !dirty.value) return;
     e.preventDefault();
     e.returnValue = '';
   }

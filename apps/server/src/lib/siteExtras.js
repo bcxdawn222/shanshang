@@ -1,7 +1,10 @@
-// 联系我们 / 打赏码（SET-06、SET-08、ADM-08）：总后台配置，商家只读
+// 联系我们 / 打赏码（SET-06、SET-08、ADM-08）：总后台配置，商家与设备只读
 const KEY_MAP = {
+  companyName: 'site_company_name',
   contactPhone: 'site_contact_phone',
   contactAddress: 'site_contact_address',
+  companyIntro: 'site_company_intro',
+  agencyText: 'site_agency_text',
   wechatQrUrl: 'site_wechat_qr_url',
   tipQrUrl: 'site_tip_qr_url',
 };

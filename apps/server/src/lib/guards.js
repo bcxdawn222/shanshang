@@ -11,7 +11,10 @@ export function requireAccount(role, { approved = false } = {}) {
     if (account.role !== role) throw new HttpError(403, 'FORBIDDEN', '没有权限');
     if (account.status === 'disabled') throw new HttpError(403, 'ACCOUNT_DISABLED', '账号已停用，请联系管理员');
     if (approved && account.status !== 'approved') {
-      throw new HttpError(403, 'MERCHANT_NOT_APPROVED', '账号审核中，暂不能使用该功能');
+      const message = account.status === 'rejected'
+        ? '账号审核未通过，暂不能使用该功能'
+        : '账号审核中，暂不能使用该功能';
+      throw new HttpError(403, 'MERCHANT_NOT_APPROVED', message);
     }
   };
 }

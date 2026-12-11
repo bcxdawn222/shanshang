@@ -57,11 +57,14 @@ import { fmtTime } from '../../store.js';
 
 const PAGE = 50;
 const ACTION_TEXT = {
+  'garment.advance_review': '商家批量提前通过',
+  'garment.advance_review.request': '商家申请提前通过',
   'admin.login': '管理员登录',
   'merchant.approve': '审核通过',
   'merchant.reject': '审核驳回',
   'merchant.disable': '停用商家',
   'merchant.enable': '启用商家',
+  'merchant.update': '编辑商家',
   'merchant.reset_password': '重置密码',
   'device.bind': '绑定设备',
   'device.update': '编辑设备',
@@ -88,6 +91,7 @@ const ACTION_TEXT = {
   'fun.recommend': '修改 AI 推荐选项',
   'fun.fortune': '修改运势文案库',
   'stats.export': '导出数据统计',
+  'stats.devices.export': '导出设备使用统计',
   'feedback.create': '提交留言',
   'feedback.reply': '回复留言',
   'site.update': '修改站点信息',
@@ -113,19 +117,23 @@ function filterQuery() {
 }
 
 // 筛选变化时 more=false，从第一页重新加载
+let loadSeq = 0;
 async function load(more = false) {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     const beforeId = more ? items.value.at(-1)?.id : undefined;
     const page = (await api('admin/audit-logs', { query: { limit: PAGE, beforeId, ...filterQuery() } })).items;
+    if (seq !== loadSeq) return;
     items.value = more ? [...items.value, ...page] : page;
     hasMore.value = page.length === PAGE;
     loadError.value = '';
   } catch (e) {
+    if (seq !== loadSeq) return;
     if (more) ElMessage.error(e.message);
     else loadError.value = e.message || '加载失败';
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 

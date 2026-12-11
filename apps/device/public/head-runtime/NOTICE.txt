@@ -1,0 +1,5 @@
+MediaPipe Tasks Vision 1.2.2
+Author: mediapipe@google.com
+Runtime License: Apache-2.0
+Source: https://github.com/google-ai-edge/mediapipe
+Pose Landmarker Lite: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task

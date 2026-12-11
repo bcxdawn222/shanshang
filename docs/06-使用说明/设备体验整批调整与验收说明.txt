@@ -1,0 +1,94 @@
+﻿# 设备体验整批调整与验收说明
+
+更新日期：2026-11-06。项目目录：`D:\Desktop\赛博换装\shanshang`。
+
+## 当前状态
+
+2026-11-06 17:17追加更新：设备前端已发布 `20261106-171744-xmax-direct`，以摄像头直传、远端直显和新版SDK替代下文历史本地服装合成原型。当前操作与限制以 `D:\Desktop\赛博换装\shanshang\docs\06-使用说明\实时试穿SDK升级与现场验证说明.md` 及同目录TXT为准；下面15时记录保留用于说明上一版验收状态。
+
+本批界面、量体自动采集、六分类内容导入和免费测试记录已于2026-11-06 15:05上线。用户在获知普通试穿性能仍不足后明确要求发布，本次作为待实机验收的版本上线；不代表全部质量项目通过。
+
+设备入口：`http://47.100.226.164/mc/`。后台入口：`http://47.100.226.164/sl/admin/`。当前版本为 `20261106-150524-device-experience`。已核实实际服务进程运行于新版本目录、迁移013完成、数据库完整性和外键正常，前后台公网资源与最终构建一致。
+
+已经打开网页的设备需要刷新页面或退出并重新打开客户端，才能加载新界面。本轮没有更换桌面安装程序；下载页和原安装包链接已检查可用，但没有重新安装客户端验收。
+
+## 已实现的操作
+
+1. 衣库左侧固定显示全部、品牌、男装/女装/童装及衣型。商品图采用3:4比例，名称位于图下；从试穿返回保留筛选。
+2. 首页保持“随心穿搭”。按钮移除边缘贴图，采用白底深字与向下投影。GIF格式展示接入已写入，最终用户GIF尚未提供和验收。
+3. 角色体验右侧提供卡通、动漫、科幻、游戏、武侠、搞怪六种风格。窄屏使用单列商品图，商品滚动不移动风格栏与返回按钮。
+4. 管理员进入“内容运营 → 线上款式与角色 → 角色体验 → 文件夹导入”，选择包含风格子文件夹的目录。填写素材授权来源，选择分配设备后导入。
+5. 文件夹名支持分类代码、显示名称和原有别名，例如“二次元”“AI未来”“动漫卡通”。未知目录需要明确选择分类。上传失败后点击“导入未完成项”继续，已创建的记录复用原ID。
+6. 体型尺码页面填写身高后，正面站稳5秒自动采集，再转侧身站稳5秒自动采集。移动、出框、识别中断超过1秒或页面切换会重新计时；保留手动重采、围度校正和品牌尺码表。
+7. 星座轮盘使用圆形绘制，保留按日期变化的文案，推荐最多两件；结果出现和滚动后仍可返回。
+8. 待机时品牌和开始提示位于顶部小栏，下面全部余区用于广告；支持视频轮播与触屏返回。
+
+## 免费测试与收费的区别
+
+`CONSUMER_TEST_DEVICE_IDS` 是服务端的数字设备ID名单，默认空。普通顾客不能通过URL或浏览器自行开启免费模式。
+
+名单内设备的线上款式直接显示购买链接，角色首个画面出现后计时20秒；返回、到期或页面隐藏时停止客户端连接。免费记录独立保存，不生成0元付款订单，也不计入顾客付款、收入、退款或商家积分。
+
+管理员在“积分与核销 → 顾客订单与结算 → 免费测试记录”查看独立分页记录，可点击“刷新免费记录”。免费页不显示收费订单的日期筛选、导出和收入汇总。
+
+原有1元/次领取及1元/20秒的收费订单、退款和结算功能保留，本批不会自动打开。
+
+本轮已核实并配置demo商家绑定设备：数字ID `6`、设备码 `ZSBPFF2P`、设备名称“公司”。新服务器 `47.100.226.164` 的 `/etc/shanshang/server.env` 已设置 `CONSUMER_TEST_DEVICE_IDS=6`，其余设备没有开放免费测试，并保持：
+
+```text
+CONSUMER_ONLINE_ENABLED=0
+CONSUMER_CHARACTER_ENABLED=0
+```
+
+免费面向顾客，不表示Xmax上游算力免费；当前没有通过真实生成确认上游停费时间。
+
+2026-11-06发布后只读核验：普通服装库有24条记录；线上款式和角色素材各0条，demo设备暂未分配这两类内容。需要管理员在“内容运营 → 线上款式与角色”上传合法素材、填写购买链接或素材授权来源，并分配给设备后，设备相应目录才会出现内容。本轮没有用占位素材创建生产内容，也没有实际启动角色算力会话。
+
+## 普通试穿的限制
+
+普通试穿原型已改为完整原摄像头作为底图，仅叠双方都识别为衣物的区域，排除头脸、头发及皮肤；不再单独裁出头部粘到另一时刻的身体上。对齐不足、检测失效或帧过期时，恢复原预览并停止有效试穿计时与截图。
+
+真实本地模型配合照片驱动视频已通过头脸采样、衣物覆盖、失追恢复和轨道释放检查。这些检查不等于真人、长发、转身、拉衣服或真实Xmax生成效果验收。
+
+当前本机两次分割各约200毫秒以上，连续合成约每半秒一帧，仍达不到流畅试穿要求。动态姿态的有限几何对齐也尚未完成；虽然本轮按用户要求上线，仍不能将这部分标记为完成或宣称卡顿已经解决。
+
+体型围度仍标注“验证版”。没有真人软尺对照，不能保证测量精度；没有相应品牌尺码表时不输出确定衣码。
+
+## 维护入口与证据
+
+在项目目录执行以下维护命令，统一入口为 `D:\Desktop\赛博换装\shanshang\scripts\manage.py`；Linux等环境入口为 `D:\Desktop\赛博换装\shanshang\scripts\manage.sh`：
+
+```text
+python scripts\manage.py test
+python scripts\manage.py typecheck
+python scripts\manage.py typecheck device
+python scripts\manage.py build admin device
+python scripts\manage.py experience-ui-check
+python scripts\manage.py consumer-ui-check
+python scripts\manage.py tryon-reference-check
+python scripts\manage.py home-entry-check
+```
+
+浏览器检查需要已有Playwright运行环境及本地设备/后台服务。它们只访问隔离数据库和模拟SDK，不作为真实支付或算力验收。
+
+运行日志：`D:\Desktop\赛博换装\shanshang\logs`。
+
+本批验收记录：`D:\Desktop\赛博换装\shanshang\discuss\shanshang-device-experience-refresh\verify.md`。
+
+截图索引：`D:\Desktop\赛博换装\shanshang\discuss\shanshang-device-experience-refresh\screens.md`。
+
+生产一致性备份及迁移副本预演已通过。服务器 `47.100.226.164` 上本次发布备份目录为 `/opt/shanshang/backups/20261106-150524-device-experience`，包含数据库和发布前配置。旧版本仍保留，未恢复旧数据库覆盖交易。
+
+发布日志：`D:\Desktop\赛博换装\shanshang\logs\deploy-20261106-150524-device-experience.log`。
+
+生产只读检查日志：`D:\Desktop\赛博换装\shanshang\logs\release-check-20261106-150857.log`。
+
+公网浏览器检查日志：`D:\Desktop\赛博换装\shanshang\logs\online-ui-check-20261106-150658-438783.log`。
+
+只读复查入口为 `D:\Desktop\赛博换装\shanshang\scripts\verify_experience_release.py`，对应Shell入口为 `D:\Desktop\赛博换装\shanshang\scripts\verify_experience_release.sh`。在项目目录执行：
+
+```text
+python scripts\verify_experience_release.py root@47.100.226.164 --release 20261106-150524-device-experience --test-device-id 6 --test-merchant demo
+```
+
+后续发布仍需完成：普通试穿的同设备性能对比和动态对齐、真实广告机摄像头与头脸效果、上游断开停费核验、真人量体对照及最终GIF素材验收。

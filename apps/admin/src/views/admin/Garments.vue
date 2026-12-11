@@ -1,7 +1,8 @@
 <template>
   <div>
     <div class="page-head">
-      <el-radio-group v-model="status" @change="load">
+      <el-radio-group v-model="status">
+        <el-radio-button value="requested">提前通过申请</el-radio-button>
         <el-radio-button value="reviewing">审核期</el-radio-button>
         <el-radio-button value="ready">已上架</el-radio-button>
         <el-radio-button value="rejected">已驳回</el-radio-button>
@@ -26,16 +27,17 @@
       <el-button type="success" plain :disabled="batchDisabled" :loading="batchAction === 'approve'" @click="batch('approve')">批量通过</el-button>
       <el-button type="warning" plain :disabled="batchDisabled" :loading="batchAction === 'offline'" @click="batch('offline')">批量下架</el-button>
       <el-button type="danger" plain :disabled="batchDisabled" :loading="batchAction === 'reject'" @click="batch('reject')">批量驳回</el-button>
+      <el-button type="danger" plain :icon="Delete" :disabled="batchDisabled" :loading="batchAction === 'delete'" @click="batch('delete')">批量删除</el-button>
     </div>
-    <p class="muted intro">审核期内无人处理，到时间自动上架；可以提前通过或驳回。</p>
+    <p class="muted intro">商户提交的提前申请可在此批量通过或驳回；未提前处理的服饰仍按原训练时间自动完成。</p>
 
     <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
-    <el-table v-else v-loading="loading" :data="filtered" border stripe @selection-change="(rows) => (selected = rows)">
+    <el-table ref="tableRef" v-else v-loading="loading" :data="filtered" border stripe @selection-change="(rows) => (selected = rows)">
       <template #empty>
         <el-empty :image-size="80" :description="emptyText('暂无服饰')" />
       </template>
       <el-table-column type="selection" width="44" />
-      <el-table-column label="图片" width="96">
+      <el-table-column label="展示图 / 识别图" width="160">
         <template #default="{ row }">
           <el-image
             :src="mediaUrl(row.imagePath)"
@@ -46,6 +48,18 @@
             class="thumb"
             :alt="row.title"
           />
+          <el-image v-if="row.tryonReferencePath" :src="mediaUrl(row.tryonReferencePath)"
+            :preview-src-list="[mediaUrl(row.imagePath), mediaUrl(row.tryonReferencePath)]" :initial-index="1"
+            preview-teleported loading="lazy" fit="contain" class="thumb" alt="识别图" />
+        </template>
+      </el-table-column>
+      <el-table-column label="提前申请" width="165" align="center">
+        <template #default="{ row }">
+          <template v-if="row.status === 'reviewing' && row.advanceReviewRequestedAt !== null">
+            <el-tag size="small" type="warning">已申请</el-tag>
+            <div class="muted">{{ fmtTime(row.advanceReviewRequestedAt) }}</div>
+          </template>
+          <span v-else class="muted">-</span>
         </template>
       </el-table-column>
       <el-table-column prop="brandName" label="商家" min-width="110" />
@@ -66,23 +80,25 @@
       </el-table-column>
       <el-table-column label="试穿图" width="90" align="center">
         <template #default="{ row }">
-          <el-tooltip :content="row.xmaxReady ? '已转存到试穿服务' : '未转存，设备首次试穿时上传'" placement="top">
-            <el-tag :type="row.xmaxReady ? 'success' : 'info'" size="small">{{ row.xmaxReady ? '已就绪' : '待上传' }}</el-tag>
+          <el-tooltip :content="row.renderReady ? '已同步到实时试穿引擎' : '待同步，设备首次试穿时自动准备'" placement="top">
+            <el-tag :type="row.renderReady ? 'success' : 'info'" size="small">{{ row.renderReady ? '已就绪' : '待准备' }}</el-tag>
           </el-tooltip>
         </template>
       </el-table-column>
       <el-table-column label="备注" min-width="120" show-overflow-tooltip>
         <template #default="{ row }">{{ row.reviewNote || '-' }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="170" fixed="right">
+      <el-table-column label="操作" width="215" fixed="right">
         <template #default="{ row }">
-          <!-- 操作进行中：当前按钮转圈，同一行其他按钮禁用，防止确认框前后连点重复提交 -->
-          <el-button v-if="canApprove(row)" link type="success" :loading="isBusy(row, 'approve')" :disabled="busyId === row.id" @click="approve(row)">
+          <!-- 操作进行中：当前按钮转圈，所有行动作与批量操作互斥，防止确认框前后连点重复提交 -->
+          <el-button v-if="canApprove(row)" link type="success" :loading="isBusy(row, 'approve')" :disabled="busyId !== null || batchAction !== ''" @click="approve(row)">
             {{ row.status === 'reviewing' ? '提前通过' : '恢复上架' }}
           </el-button>
-          <el-button v-if="row.status === 'reviewing' || row.status === 'ready'" link type="warning" :loading="isBusy(row, 'offline')" :disabled="busyId === row.id" @click="offline(row)">下架</el-button>
+          <el-button v-if="row.status === 'reviewing' || row.status === 'ready'" link type="warning" :loading="isBusy(row, 'offline')" :disabled="busyId !== null || batchAction !== ''" @click="offline(row)">下架</el-button>
           <!-- 破坏性操作统一放最后、红色 -->
-          <el-button v-if="row.status === 'reviewing' || row.status === 'ready'" link type="danger" :loading="isBusy(row, 'reject')" :disabled="busyId === row.id" @click="reject(row)">驳回</el-button>
+          <el-button v-if="row.status === 'reviewing' || row.status === 'ready'" link type="danger" :loading="isBusy(row, 'reject')" :disabled="busyId !== null || batchAction !== ''" @click="reject(row)">驳回</el-button>
+          <el-button link type="danger" :icon="Delete" :loading="isBusy(row, 'delete')" :disabled="busyId !== null || batchAction !== ''"
+            :aria-label="`删除${row.title}`" title="删除服饰" @click="remove(row)" />
         </template>
       </el-table-column>
     </el-table>
@@ -90,9 +106,9 @@
 </template>
 
 <script setup>
-import { Search } from '@element-plus/icons-vue';
+import { Delete, Search } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { api, mediaUrl } from '../../api.js';
 import LoadError from '../../components/LoadError.vue';
 import { useListQuery } from '../../composables/useListQuery.js';
@@ -108,8 +124,13 @@ const items = ref([]);
 const { keyword, filtered, emptyText } = useListQuery(
   items,
   ['brandName', 'title', 'category', 'color', 'scenes', 'reviewNote', (g) => GENDER[g.gender], (g) => SET_TYPE[g.setType]],
-  { status: { ref: status, values: ['reviewing', 'ready', 'rejected', 'offline', ''] } },
+  { status: { ref: status, values: ['requested', 'reviewing', 'ready', 'rejected', 'offline', ''] } },
 );
+watch(status, () => {
+  selected.value = [];
+  tableRef.value?.clearSelection();
+  void load();
+});
 const loading = ref(false);
 // 列表加载失败的原因；非空时表格位置显示 LoadError
 const loadError = ref('');
@@ -123,21 +144,31 @@ function statusText(g) {
 
 const canApprove = (g) => g.status === 'reviewing' || g.status === 'rejected' || (g.status === 'offline' && g.offlineBy === 'admin');
 
+let loadSeq = 0;
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
-    items.value = (await api('admin/garments', { query: { status: status.value } })).items;
+    const res = await api('admin/garments', { query: {
+      status: status.value === 'requested' ? 'reviewing' : status.value,
+      ...(status.value === 'requested' ? { advanceRequested: true } : {}),
+    } });
+    if (seq !== loadSeq) return;
+    items.value = res.items;
+    selected.value = [];
+    tableRef.value?.clearSelection();
     loadError.value = '';
   } catch (e) {
-    loadError.value = e.message || '加载失败';
+    if (seq === loadSeq) loadError.value = e.message || '加载失败';
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
 async function act(row, action, okText, body = {}) {
   try {
-    await api(`admin/garments/${row.id}/${action}`, { method: 'POST', body });
+    await api(`admin/garments/${row.id}${action === 'delete' ? '' : `/${action}`}`,
+      action === 'delete' ? { method: 'DELETE' } : { method: 'POST', body });
     ElMessage.success(okText);
     await load();
   } catch (e) {
@@ -151,7 +182,7 @@ const busyAction = ref('');
 const isBusy = (row, key) => busyId.value === row.id && busyAction.value === key;
 
 async function withBusy(row, key, fn) {
-  if (busyId.value !== null) return;
+  if (busyId.value !== null || batchAction.value !== '') return;
   busyId.value = row.id;
   busyAction.value = key;
   try {
@@ -164,7 +195,7 @@ async function withBusy(row, key, fn) {
 
 const approve = (row) =>
   withBusy(row, 'approve', async () => {
-    const ok = await ElMessageBox.confirm(`「${row.brandName}」的「${row.title}」立即上架到设备？`, '通过', { type: 'info' }).catch(() => false);
+    const ok = await ElMessageBox.confirm(`通过「${row.brandName}」的「${row.title}」？展示区立即可用，仓库仍按原上新安排。`, '通过', { type: 'info' }).catch(() => false);
     if (ok) await act(row, 'approve', '已上架');
   });
 
@@ -183,13 +214,19 @@ const offline = (row) =>
     const ok = await ElMessageBox.confirm(`下架「${row.title}」？平台下架后商家不能自行恢复。`, '下架', { type: 'warning' }).catch(() => false);
     if (ok) await act(row, 'offline', '已下架');
   });
+const remove = row => withBusy(row, 'delete', async () => {
+  const confirmed = await ElMessageBox.confirm(`删除「${row.title}」及图片？无法恢复。`,
+    '删除服饰', { type: 'warning' }).catch(() => false);
+  if (confirmed) await act(row, 'delete', '已删除');
+});
 
 // ---------- 批量操作 ----------
+const tableRef = ref(null);
 const selected = ref([]);
 // 进行中的批量动作（含确认框阶段）；与单行 busyId 互斥
 const batchAction = ref('');
-const batchDisabled = computed(() => !selected.value.length || batchAction.value !== '' || busyId.value !== null);
-const BATCH_TEXT = { approve: '通过', reject: '驳回', offline: '下架' };
+const batchDisabled = computed(() => !selected.value.length || loading.value || !!loadError.value || batchAction.value !== '' || busyId.value !== null);
+const BATCH_TEXT = { approve: '通过', reject: '驳回', offline: '下架', delete: '删除' };
 
 async function batch(action) {
   if (batchDisabled.value) return;
@@ -206,13 +243,35 @@ async function batch(action) {
       if (!res) return;
       note = res.value.trim();
     } else {
-      const tip = action === 'approve' ? '立即上架到设备' : '下架（平台下架后商家不能自行恢复）';
+      const tip = action === 'approve' ? '审核通过（展示区立即可用，仓库仍按原上新安排）'
+        : action === 'delete' ? '删除（图片一并删除，无法恢复）' : '下架（平台下架后商家不能自行恢复）';
       const ok = await ElMessageBox.confirm(`将选中的 ${ids.length} 条服饰${tip}？`, `批量${BATCH_TEXT[action]}`, {
         type: action === 'approve' ? 'info' : 'warning',
       }).catch(() => false);
       if (!ok) return;
     }
-    const r = await api('admin/garments/batch', { method: 'POST', body: { ids, action, ...(note ? { note } : {}) } });
+    const r = { ok: [], skipped: [] };
+    let completedChunks = 0;
+    try {
+      for (let i = 0; i < ids.length; i += 100) {
+        const part = await api('admin/garments/batch', {
+          method: 'POST', body: { ids: ids.slice(i, i + 100), action, ...(note ? { note } : {}) },
+        });
+        completedChunks += 1;
+        r.ok.push(...part.ok);
+        r.skipped.push(...part.skipped);
+      }
+    } catch (e) {
+      if (completedChunks > 0) {
+        ElMessage.error(`已成功${BATCH_TEXT[action]} ${r.ok.length} 条（跳过 ${r.skipped.length} 条），后续批次失败：${e.message}`);
+        tableRef.value?.clearSelection();
+        selected.value = [];
+        await load();
+      } else {
+        ElMessage.error(e.message);
+      }
+      return;
+    }
     const skipped = r.skipped ?? [];
     const text = `${BATCH_TEXT[action]}成功 ${r.ok.length} 条，跳过 ${skipped.length} 条`;
     if (skipped.length) {
@@ -237,6 +296,10 @@ onMounted(load);
 /* 说明文字：上方已有 page-head 的 16px，这里只留下边距 */
 .intro {
   margin: 0 0 16px;
+}
+.page-head > .el-radio-group {
+  display: flex;
+  flex-wrap: wrap;
 }
 .thumb {
   width: 64px;

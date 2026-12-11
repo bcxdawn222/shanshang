@@ -39,12 +39,16 @@ else
   TARGET="${1:-}"
 fi
 
-for v in APP_ROOT SERVICE KEEP_RELEASES; do
+for v in APP_ROOT SERVICE; do
   if [[ ! "${!v}" =~ ^[A-Za-z0-9._/-]+$ ]]; then
     echo "$v 含非法字符：${!v}" >&2
     exit 1
   fi
 done
+if [[ ! "$KEEP_RELEASES" =~ ^[1-9][0-9]*$ ]]; then
+  echo "KEEP_RELEASES 须为正整数：$KEEP_RELEASES" >&2
+  exit 1
+fi
 
 # 服务器上执行的公共函数：切换 current 并做健康检查
 REMOTE_LIB='
@@ -56,9 +60,9 @@ switch_to() {
 }
 health() {
   local port
-  port="$(sed -n "s/^PORT=//p" /etc/shanshang/server.env | tail -n1)"
+  port="$(sed -n "s/^PORT=//p" /etc/shanshang/server.env 2>/dev/null | tr -d "\r" | tail -n1 || true)"
   for _ in $(seq 1 15); do
-    if curl -fsS "http://127.0.0.1:${port:-8300}/api/health" >/dev/null 2>&1; then return 0; fi
+    if curl -fsS --connect-timeout 2 --max-time 5 "http://127.0.0.1:${port:-8300}/api/health" >/dev/null 2>&1; then return 0; fi
     sleep 2
   done
   return 1
@@ -75,7 +79,7 @@ if [[ "$MODE" == "rollback" ]]; then
 $REMOTE_LIB
 cur="\$(basename "\$(readlink -f "\$APP_ROOT/current")")"
 if [[ -z "\$TARGET" ]]; then
-  TARGET="\$(ls -1 "\$APP_ROOT/releases" | sort | grep -vx "\$cur" | awk -v c="\$cur" '\$0 < c' | tail -n1)"
+  TARGET="\$(ls -1 "\$APP_ROOT/releases" | sort -V | awk -v c="\$cur" '\$0==c {exit} {prev=\$0} END {print prev}')"
 fi
 [[ -n "\$TARGET" && -d "\$APP_ROOT/releases/\$TARGET" ]] || { echo "找不到可回滚的版本：\$TARGET" >&2; exit 1; }
 echo "当前 \$cur → 切到 \$TARGET"
@@ -92,6 +96,10 @@ if [[ -z "$PKG" || ! -f "$PKG" ]]; then
   exit 1
 fi
 NAME="$(basename "$PKG" .tar.gz)"
+if [[ "$NAME" != shanshang-* ]]; then
+  echo "包名不符合 shanshang-<版本>.tar.gz：$PKG" >&2
+  exit 1
+fi
 VERSION="${NAME#shanshang-}"
 if [[ ! "$VERSION" =~ ^[A-Za-z0-9._-]+$ ]]; then
   echo "包名不符合 shanshang-<版本>.tar.gz：$PKG" >&2
@@ -105,41 +113,53 @@ scp -P "$DEPLOY_PORT" -o BatchMode=yes "$PKG" "$DEPLOY_HOST:$REMOTE_TMP"
 echo "==> 服务器安装并切换"
 "${SSH[@]}" "$SUDO env APP_ROOT='$APP_ROOT' SERVICE='$SERVICE' KEEP='$KEEP_RELEASES' VERSION='$VERSION' PKG='$REMOTE_TMP' bash -s" <<EOF
 $REMOTE_LIB
+tmp=""
+trap 'rm -rf "\$tmp" "\$PKG"' EXIT
 REL="\$APP_ROOT/releases/\$VERSION"
 [[ ! -e "\$REL" ]] || { echo "版本已存在：\$REL（换个 VERSION 重新构建）" >&2; exit 1; }
 install -d -m 755 "\$APP_ROOT/releases"
 tmp="\$(mktemp -d "\$APP_ROOT/releases/.unpack.XXXXXX")"
+chmod 755 "\$tmp"
 tar -xzf "\$PKG" -C "\$tmp"
-mv "\$tmp/shanshang-\$VERSION" "\$REL"
-rmdir "\$tmp"
-rm -f "\$PKG"
+stage="\$tmp/shanshang-\$VERSION"
+[[ -d "\$stage" ]] || { echo "发布包缺少目录 shanshang-\$VERSION" >&2; exit 1; }
 
-# 代码属 root、服务用户只读
-(cd "\$REL/server" && npm ci --omit=dev --no-audit --no-fund)
-chown -R root:root "\$REL"
-chmod -R u=rwX,go=rX "\$REL"
+# 兼容 Windows Git Bash 打包（ln -s 可能降级为目录复制），在 Linux 目标机强制恢复软链层级
+if [[ -d "\$stage/apps/server" && ! -L "\$stage/server" ]]; then
+  rm -rf "\$stage/server"
+  ln -sfn apps/server "\$stage/server"
+fi
+
+# 先在临时目录完成依赖安装、权限设置与发布前备份，再原子移入 releases/，防止失败残余污染回滚列表
+(cd "\$stage/server" && npm ci --omit=dev --no-audit --no-fund)
+chown -R root:root "\$stage"
+chmod -R u=rwX,go=rX "\$stage"
 
 # 发布前备份数据库（首次部署还没有库则跳过）
 if [[ -f /var/lib/shanshang/shanshang.db ]]; then
-  runuser -u shanshang -- env APP_DIR="\$REL/server" bash "\$REL/scripts/backup-db.sh"
+  runuser -u shanshang -- env APP_DIR="\$stage/server" bash "\$stage/scripts/backup-db.sh"
 fi
 
+mv "\$stage" "\$REL"
+
 prev=""
-[[ -L "\$APP_ROOT/current" ]] && prev="\$(basename "\$(readlink -f "\$APP_ROOT/current")")"
-switch_to "\$VERSION"
-if ! health; then
-  echo "健康检查失败" >&2
+[[ -L "\$APP_ROOT/current" && -d "\$APP_ROOT/current" ]] && prev="\$(basename "\$(readlink -f "\$APP_ROOT/current")")"
+if ! switch_to "\$VERSION" || ! health; then
+  echo "发布切换或健康检查失败" >&2
   if [[ -n "\$prev" ]]; then
     echo "自动切回 \$prev" >&2
-    switch_to "\$prev"
+    switch_to "\$prev" && health || echo "回滚后健康检查异常，请立即排查 journalctl -u \$SERVICE" >&2
+  else
+    rm -f "\$APP_ROOT/current"
   fi
+  rm -rf "\$REL"
   exit 1
 fi
 echo "发布完成：\$VERSION（上一版本：\${prev:-无}）"
 
 # 只保留最近 KEEP 个版本，当前版本永不删除
 cur="\$(basename "\$(readlink -f "\$APP_ROOT/current")")"
-ls -1 "\$APP_ROOT/releases" | sort | head -n -"\$KEEP" | while read -r old; do
+ls -1 "\$APP_ROOT/releases" | sort -V | head -n -"\$KEEP" | while read -r old; do
   [[ "\$old" == "\$cur" ]] || rm -rf "\$APP_ROOT/releases/\$old"
 done
 EOF

@@ -1,0 +1,231 @@
+.contact-page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  max-width: 960px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 12px 4px 40px;
+}
+
+.contact-card {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  padding: 28px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.contact-hero {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  gap: 28px;
+  align-items: center;
+}
+
+.contact-qr-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.06);
+}
+
+.contact-qr-img {
+  width: 240px;
+  height: 240px;
+  object-fit: contain;
+  display: block;
+  border-radius: 10px;
+  background: #ffffff;
+}
+
+.contact-qr-caption {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #334155;
+  text-align: center;
+}
+
+.contact-hero-info {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.contact-company-name {
+  margin: 0;
+  font-size: 32px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+}
+
+.contact-tagline {
+  margin: 0;
+  font-size: 18px;
+  color: #475569;
+  line-height: 1.5;
+}
+
+.contact-direct-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.contact-direct-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.contact-direct-item svg {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  color: #0a84ff;
+}
+
+.contact-direct-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.contact-direct-label {
+  font-size: 13px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+.contact-direct-val {
+  font-size: 24px;
+  font-weight: 700;
+  color: #0f172a;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+
+.contact-direct-val.is-hint {
+  font-size: 17px;
+  font-weight: 500;
+  color: #334155;
+}
+
+.contact-section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.contact-section-head svg {
+  width: 24px;
+  height: 24px;
+  color: #0a84ff;
+  flex: 0 0 24px;
+}
+
+.contact-section-head h3 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.contact-body-text {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.7;
+  color: #334155;
+}
+
+.contact-cap-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.contact-cap-tag {
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1d4ed8;
+  border: 1px solid #bfdbfe;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.contact-agency-card {
+  background: linear-gradient(135deg, rgba(239, 246, 255, 0.96) 0%, rgba(255, 255, 255, 0.96) 100%);
+  border-color: #bfdbfe;
+}
+
+.contact-pillars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 4px;
+}
+
+.contact-pillar {
+  padding: 16px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid #dbeafe;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.contact-pillar h4 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.contact-pillar p {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #475569;
+}
+
+@media (max-width: 780px) {
+  .contact-hero {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: center;
+  }
+  .contact-direct-item {
+    text-align: left;
+  }
+  .contact-pillars {
+    grid-template-columns: 1fr;
+  }
+  .contact-card {
+    padding: 20px;
+  }
+  .contact-company-name {
+    font-size: 24px;
+  }
+  .contact-body-text {
+    font-size: 16px;
+  }
+}

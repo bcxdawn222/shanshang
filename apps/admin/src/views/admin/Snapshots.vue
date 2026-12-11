@@ -106,17 +106,20 @@ watch(keyword, () => {
 });
 onBeforeUnmount(() => clearTimeout(kwTimer));
 
+let loadSeq = 0;
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     const res = await api('admin/snapshots', { query: { ...filter, keyword: keyword.value.trim().slice(0, 50) } });
+    if (seq !== loadSeq) return;
     items.value = res.items;
     total.value = res.total;
     loadError.value = '';
   } catch (e) {
-    loadError.value = e.message || '加载失败';
+    if (seq === loadSeq) loadError.value = e.message || '加载失败';
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 

@@ -299,6 +299,7 @@ function makeSprite(color, spike) {
 let ctx = null;
 let w = 0;
 let h = 0;
+let lastDpr = 0;
 let stars = [];
 let sprites = null;
 let meteors = [];
@@ -464,11 +465,13 @@ function stop() {
 }
 
 function layout() {
-  const rect = host.value.getBoundingClientRect();
-  if (!rect.width || !rect.height) return;
+  const rect = host.value?.getBoundingClientRect();
+  if (!rect || !rect.width || !rect.height) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (ctx && rect.width === w && rect.height === h && dpr === lastDpr) return;
   w = rect.width;
   h = rect.height;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  lastDpr = dpr;
   const c = starsEl.value;
   c.width = Math.round(w * dpr);
   c.height = Math.round(h * dpr);

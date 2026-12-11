@@ -25,6 +25,7 @@
           aria-modal="true"
           :aria-labelledby="title || $slots.header ? titleId : undefined"
           tabindex="-1"
+          @mousedown="maskDown = false"
         >
           <div v-if="title || $slots.header" :id="titleId" class="g-modal__header">
             <slot name="header">{{ title }}</slot>
@@ -45,6 +46,12 @@
     </Transition>
   </Teleport>
 </template>
+
+<script>
+let bodyScrollLocks = 0;
+let savedBodyOverflow = '';
+const openStack = [];
+</script>
 
 <script setup>
 /**
@@ -82,7 +89,9 @@ const maskDown = ref(false);
 const { nextZIndex } = useZIndex();
 
 let restoreTo = null;
-let prevOverflow = null;
+let lockedScroll = false;
+let unmounted = false;
+const modalToken = Symbol('GlassModal');
 
 const FOCUSABLE =
   'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), iframe, [contenteditable="true"], [tabindex]:not([tabindex="-1"])';
@@ -103,8 +112,20 @@ function onMaskUp() {
   maskDown.value = false;
 }
 
+function onDocumentKeydown(e) {
+  if (e.key !== 'Escape' || e.defaultPrevented || !props.modelValue || !props.closeOnEsc) return;
+  if (openStack[openStack.length - 1] !== modalToken) return;
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && panel.value && !panel.value.contains(active) &&
+      active.closest('.el-overlay, .el-popper, .el-message-box')) {
+    return;
+  }
+  e.stopPropagation();
+  close();
+}
+
 function onKeydown(e) {
-  if (e.key === 'Escape' && props.closeOnEsc) {
+  if (e.key === 'Escape' && !e.defaultPrevented && props.closeOnEsc && openStack[openStack.length - 1] === modalToken) {
     e.stopPropagation();
     close();
     return;
@@ -131,20 +152,33 @@ function onKeydown(e) {
 async function onOpen() {
   restoreTo = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   zIndex.value = nextZIndex();
-  if (props.lockScroll) {
-    prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+  const idx = openStack.indexOf(modalToken);
+  if (idx !== -1) openStack.splice(idx, 1);
+  openStack.push(modalToken);
+  document.addEventListener('keydown', onDocumentKeydown);
+  if (props.lockScroll && !lockedScroll) {
+    if (bodyScrollLocks === 0) {
+      savedBodyOverflow = document.body.style.overflow;
+      document.body.style.overflow = 'hidden';
+    }
+    bodyScrollLocks += 1;
+    lockedScroll = true;
   }
   await nextTick();
+  if (unmounted || !props.modelValue) return;
   const target = panel.value?.querySelector('[autofocus]') || focusables()[0] || panel.value;
   target?.focus();
   emit('open');
 }
 
 function onClose() {
-  if (prevOverflow !== null) {
-    document.body.style.overflow = prevOverflow;
-    prevOverflow = null;
+  const idx = openStack.indexOf(modalToken);
+  if (idx !== -1) openStack.splice(idx, 1);
+  document.removeEventListener('keydown', onDocumentKeydown);
+  if (lockedScroll) {
+    lockedScroll = false;
+    bodyScrollLocks = Math.max(0, bodyScrollLocks - 1);
+    if (bodyScrollLocks === 0) document.body.style.overflow = savedBodyOverflow;
   }
   const el = restoreTo;
   restoreTo = null;
@@ -162,6 +196,7 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  unmounted = true;
   if (props.modelValue) onClose();
 });
 </script>

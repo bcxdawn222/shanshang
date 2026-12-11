@@ -6,15 +6,70 @@ import { detectImage } from '../lib/images.js';
 import { hashPassword } from '../lib/password.js';
 import { revokeAllSessions } from '../lib/session.js';
 import { getSettings, updateSettings } from '../lib/settings.js';
+import { domesticTrainSettings, updateDomesticTrainSettings } from '../lib/trainWindow.js';
+import { normalizeSleepWindow } from '../lib/devicePower.js';
 import { sendWorkbook, shanghaiDay, spreadsheetXml } from '../lib/stats.js';
 import { randomPassword } from '../lib/tokens.js';
-import { readImage } from './adminStats.js';
+import { readImage, shanghaiTime } from '../lib/routeHelpers.js';
+import { devicePerformanceView } from '../lib/devicePerformance.ts';
+import { isMaintenancePinConfigured, setMaintenancePin } from '../lib/maintenancePin.ts';
+import { revokeDeviceCapabilities } from '../lib/rtCapability.ts';
+import { parseCalibrationJson } from '../sizing/charts.ts';
 
 const idParams = {
   type: 'object',
   required: ['id'],
   properties: { id: { type: 'integer', minimum: 1 } },
 };
+
+const trainMinute = { type: 'integer', minimum: 1, maximum: 240 };
+// 编辑商家：品牌名、积分代付方、训练等待覆盖，至少一项
+const merchantEditBody = {
+  type: 'object',
+  additionalProperties: false,
+  minProperties: 1,
+  properties: {
+    brandName: { type: 'string', minLength: 1, maxLength: 40 },
+    pointsPayerId: { type: ['integer', 'null'], minimum: 1 },
+    trainMinutes: {
+      anyOf: [
+        { type: 'null' },
+        { type: 'object', additionalProperties: false, required: ['min', 'max'], properties: { min: trainMinute, max: trainMinute } },
+      ],
+    },
+  },
+};
+
+const MERCHANT_SELECT = `SELECT a.id, a.role, a.username, a.nickname, a.status, a.created_at,
+        m.brand_name, m.contact, m.shop_location, m.slot_quota, m.review_note, m.reviewed_at, m.ui_mode,
+        m.points_payer_id, m.train_min_minutes, m.train_max_minutes
+   FROM account a
+   JOIN merchant m ON m.account_id = a.id`;
+
+const trainMinutesOf = (r) =>
+  r.train_min_minutes != null && r.train_max_minutes != null ? { min: r.train_min_minutes, max: r.train_max_minutes } : null;
+
+function merchantListView(r) {
+  return {
+    id: r.id,
+    role: r.role,
+    username: r.username,
+    nickname: r.nickname,
+    status: r.status,
+    createdAt: r.created_at,
+    uiMode: r.ui_mode,
+    pointsPayerId: r.points_payer_id ?? null,
+    trainMinutes: trainMinutesOf(r),
+    merchant: {
+      brandName: r.brand_name,
+      contact: r.contact,
+      shopLocation: r.shop_location,
+      slotQuota: r.slot_quota,
+      reviewNote: r.review_note,
+      reviewedAt: r.reviewed_at,
+    },
+  };
+}
 
 const noteBody = (required) => ({
   type: 'object',
@@ -31,6 +86,7 @@ const bindBody = {
     code: { type: 'string', pattern: '^[A-Za-z0-9]{8}$' },
     name: { type: 'string', minLength: 1, maxLength: 40 },
     location: { type: 'string', maxLength: 60 },
+    merchantId: { anyOf: [{ type: 'integer', minimum: 1 }, { type: 'null' }] },
   },
 };
 
@@ -42,11 +98,19 @@ const deviceUpdateBody = {
     name: { type: 'string', minLength: 1, maxLength: 40 },
     location: { type: 'string', maxLength: 60 },
     background: { type: 'string', enum: ['black', 'white'] },
+    merchantId: { anyOf: [{ type: 'integer', minimum: 1 }, { type: 'null' }] },
+    sizingEnabled: { type: 'boolean' },
+    defaultLocale: { type: 'string', enum: ['zh', 'en'] },
+    defaultUnit: { type: 'string', enum: ['metric', 'imperial'] },
   },
 };
 
-// 设备 2 分钟内有心跳视为在线（设备每 30 秒心跳一次）
+// 在线状态保留2分钟窗口；性能数据独立按45秒判定过期。
 export const ONLINE_WINDOW_MS = 2 * 60_000;
+const DEVICE_SELECT = `SELECT d.*,m.brand_name AS merchant_name,a.username AS merchant_account,
+  p.snapshot AS runtime_json,p.received_at AS runtime_at,p.last_issue_snapshot AS last_issue_json,p.last_issue_at
+  FROM device d LEFT JOIN merchant m ON m.account_id=d.merchant_id
+  LEFT JOIN account a ON a.id=d.merchant_id LEFT JOIN device_performance p ON p.device_id=d.id`;
 
 // 空串、http(s) 地址、站内路径或上传后的媒体路径（media/site/xxx.png）
 // 媒体路径只认 media/site/ 下的单个文件名：不允许 ../ 或子目录，否则下次上传时“删除旧图”可能删到别的媒体文件
@@ -83,8 +147,7 @@ const auditExportQuery = {
   },
 };
 export const AUDIT_EXPORT_MAX = 10_000;
-// 毫秒时间戳 → 北京时间 YYYY-MM-DD HH:mm:ss
-const shanghaiTime = (ms) => new Date(ms + 8 * 3600_000).toISOString().slice(0, 19).replace('T', ' ');
+const SITE_MEDIA_RE = /^media\/site\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]+)?$/;
 
 const settingsBody = {
   type: 'object',
@@ -94,6 +157,10 @@ const settingsBody = {
     platformName: { type: 'string', minLength: 1, maxLength: 20 },
     logoUrl: urlField,
     loginBgUrl: urlField,
+    deviceMaintenancePin: { type: 'string', pattern: '^\\d{6}$' },
+    // 国内训练等待平台默认（分钟）；最短 ≤ 最长在 updateDomesticTrainSettings 里合并校验
+    domesticTrainMinMinutes: { type: 'integer', minimum: 1, maximum: 240 },
+    domesticTrainMaxMinutes: { type: 'integer', minimum: 1, maximum: 240 },
   },
 };
 
@@ -107,8 +174,21 @@ function deviceView(d, t) {
     createdAt: d.created_at,
     boundAt: d.bound_at,
     lastSeenAt: d.last_seen_at,
+    lastSeenIp: d.last_seen_ip,
+    rtEpoch: d.rt_epoch,
     background: d.background,
+    merchantId: d.merchant_id ?? null,
+    merchantName: d.merchant_name ?? '',
+    merchantAccount: d.merchant_account ?? '',
+    shellCode: d.shell_code ?? '',
+    sizingEnabled: Boolean(d.sizing_enabled),
+    sizingCalibratedAt: parseCalibrationJson(d.sizing_calibration_json)?.calibratedAt ?? null,
+    defaultLocale: d.default_locale === 'en' ? 'en' : 'zh',
+    defaultUnit: d.default_unit === 'imperial' ? 'imperial' : 'metric',
+    powerOffAt: typeof d.power_off_at === 'string' ? d.power_off_at : null,
+    sleepWindow: normalizeSleepWindow(d.sleep_from, d.sleep_to),
     online: d.last_seen_at != null && t - d.last_seen_at <= ONLINE_WINDOW_MS,
+    performance: devicePerformanceView(d, t),
   };
 }
 
@@ -134,17 +214,72 @@ export default async function adminRoutes(app, { ctx }) {
     },
     async (request) => {
       const status = request.query.status ?? null;
-      const ids = db
+      const whereStatus = status ? ' AND a.status = ?' : '';
+      const args = status ? [status] : [];
+      const rows = db
         .prepare(
-          `SELECT id FROM account
-            WHERE role = 'merchant' AND (? IS NULL OR status = ?)
-            ORDER BY created_at DESC, id DESC LIMIT 500`,
+          `${MERCHANT_SELECT}
+            WHERE a.role = 'merchant'${whereStatus}
+            ORDER BY a.created_at DESC, a.id DESC LIMIT 500`,
         )
-        .pluck()
-        .all(status, status);
-      return { items: ids.map((id) => getAccountView(db, id)) };
+        .all(...args);
+      return { items: rows.map(merchantListView) };
     },
   );
+
+  // 编辑商家（品牌名 / 积分代付方 / 训练等待）。代付只允许一层：代付方自己不能有代付方，正给别人代付的商家不能再设代付方
+  app.patch('/admin/merchants/:id', { schema: { params: idParams, body: merchantEditBody } }, async (request) => {
+    const id = request.params.id;
+    const findRow = db.prepare(`${MERCHANT_SELECT} WHERE a.id = ? AND a.role = 'merchant'`);
+    const current = findRow.get(id);
+    if (!current) throw new HttpError(404, 'MERCHANT_NOT_FOUND', '商家不存在');
+    const { pointsPayerId, trainMinutes } = request.body;
+    const brandName = request.body.brandName?.trim();
+    if (brandName !== undefined && (brandName.length < 1 || brandName.length > 40)) {
+      throw new HttpError(400, 'BAD_REQUEST', '品牌名为 1 到 40 个字');
+    }
+    if (pointsPayerId != null) {
+      if (pointsPayerId === id) throw new HttpError(400, 'PAYER_INVALID', '不能把自己设为积分代付方');
+      const payer = db
+        .prepare("SELECT a.status, m.points_payer_id FROM account a JOIN merchant m ON m.account_id = a.id WHERE a.id = ? AND a.role = 'merchant'")
+        .get(pointsPayerId);
+      if (!payer || payer.status !== 'approved') throw new HttpError(400, 'PAYER_INVALID', '积分代付方必须是已审核的商家');
+      if (payer.points_payer_id !== null) throw new HttpError(409, 'PAYER_CHAIN', '该商家自己由别的商家代付，不能再给别人代付');
+      const giving = db.prepare('SELECT 1 FROM merchant WHERE points_payer_id = ? LIMIT 1').get(id);
+      if (giving) throw new HttpError(409, 'PAYER_CHAIN', '该商家正在给别的商家代付，不能再设代付方');
+    }
+    if (trainMinutes && trainMinutes.min > trainMinutes.max) {
+      throw new HttpError(400, 'BAD_REQUEST', '训练等待最短时间不能大于最长时间');
+    }
+
+    const before = {};
+    const after = {};
+    if (brandName !== undefined && brandName !== current.brand_name) {
+      before.brandName = current.brand_name;
+      after.brandName = brandName;
+    }
+    if (pointsPayerId !== undefined && pointsPayerId !== (current.points_payer_id ?? null)) {
+      before.pointsPayerId = current.points_payer_id ?? null;
+      after.pointsPayerId = pointsPayerId;
+    }
+    const oldTrain = trainMinutesOf(current);
+    if (trainMinutes !== undefined && JSON.stringify(trainMinutes) !== JSON.stringify(oldTrain)) {
+      before.trainMinutes = oldTrain;
+      after.trainMinutes = trainMinutes ? { min: trainMinutes.min, max: trainMinutes.max } : null;
+    }
+    if (Object.keys(after).length) {
+      db.transaction(() => {
+        if ('brandName' in after) db.prepare('UPDATE merchant SET brand_name = ? WHERE account_id = ?').run(after.brandName, id);
+        if ('pointsPayerId' in after) db.prepare('UPDATE merchant SET points_payer_id = ? WHERE account_id = ?').run(after.pointsPayerId, id);
+        if ('trainMinutes' in after) {
+          db.prepare('UPDATE merchant SET train_min_minutes = ?, train_max_minutes = ? WHERE account_id = ?')
+            .run(after.trainMinutes?.min ?? null, after.trainMinutes?.max ?? null, id);
+        }
+        audit(request, 'merchant.update', 'merchant', id, { before, after });
+      })();
+    }
+    return { merchant: merchantListView(findRow.get(id)) };
+  });
 
   function loadMerchant(id) {
     const row = db
@@ -277,8 +412,8 @@ export default async function adminRoutes(app, { ctx }) {
     const t = now();
     const rows = db
       .prepare(
-        `SELECT * FROM device
-          ORDER BY CASE status WHEN 'pending' THEN 0 WHEN 'bound' THEN 1 ELSE 2 END, created_at DESC
+        `${DEVICE_SELECT}
+          ORDER BY CASE d.status WHEN 'pending' THEN 0 WHEN 'bound' THEN 1 ELSE 2 END, d.created_at DESC
           LIMIT 500`,
       )
       .all();
@@ -293,20 +428,23 @@ export default async function adminRoutes(app, { ctx }) {
     const t = now();
     const name = request.body.name.trim();
     const location = (request.body.location ?? '').trim();
+    const merchantId = request.body.merchantId ?? null;
+    if (merchantId != null) loadMerchant(merchantId);
     db.transaction(() => {
-      db.prepare("UPDATE device SET status = 'bound', name = ?, location = ?, bound_at = ? WHERE id = ?").run(
+      db.prepare("UPDATE device SET status = 'bound', name = ?, location = ?, bound_at = ?, merchant_id = ? WHERE id = ?").run(
         name,
         location,
         t,
+        merchantId,
         device.id,
       );
-      audit(request, 'device.bind', 'device', device.id, { code, name, location });
+      audit(request, 'device.bind', 'device', device.id, { code, name, location, merchantId });
     })();
     return { device: deviceView(loadDevice(device.id), now()) };
   });
 
   function loadDevice(id) {
-    const device = db.prepare('SELECT * FROM device WHERE id = ?').get(id);
+    const device = db.prepare(`${DEVICE_SELECT} WHERE d.id = ?`).get(id);
     if (!device) throw new HttpError(404, 'DEVICE_NOT_FOUND', '设备不存在');
     return device;
   }
@@ -316,15 +454,36 @@ export default async function adminRoutes(app, { ctx }) {
     const name = request.body.name?.trim() ?? device.name;
     const location = request.body.location?.trim() ?? device.location;
     const background = request.body.background ?? device.background;
+    const merchantId = Object.hasOwn(request.body, 'merchantId') ? request.body.merchantId : device.merchant_id;
+    const sizingEnabled = Object.hasOwn(request.body, 'sizingEnabled') ? Number(request.body.sizingEnabled) : Number(device.sizing_enabled ?? 0);
+    const defaultLocale = Object.hasOwn(request.body, 'defaultLocale') ? request.body.defaultLocale : (device.default_locale || 'zh');
+    const defaultUnit = Object.hasOwn(request.body, 'defaultUnit')
+      ? request.body.defaultUnit
+      : (device.default_unit || 'metric');
+    if (merchantId != null) loadMerchant(merchantId);
+    const merchantChanged = merchantId !== device.merchant_id;
     db.transaction(() => {
-      db.prepare('UPDATE device SET name = ?, location = ?, background = ? WHERE id = ?').run(
+      db.prepare(
+        merchantChanged
+          ? 'UPDATE device SET name = ?, location = ?, background = ?, merchant_id = ?, sizing_enabled = ?, default_locale = ?, default_unit = ?, rt_epoch = rt_epoch + 1 WHERE id = ?'
+          : 'UPDATE device SET name = ?, location = ?, background = ?, merchant_id = ?, sizing_enabled = ?, default_locale = ?, default_unit = ? WHERE id = ?',
+      ).run(
         name,
         location,
         background,
+        merchantId,
+        sizingEnabled,
+        defaultLocale,
+        defaultUnit,
         device.id,
       );
-      audit(request, 'device.update', 'device', device.id, { name, location, background });
+      audit(request, 'device.update', 'device', device.id, {
+        name, location, background, merchantId, sizingEnabled: Boolean(sizingEnabled), defaultLocale, defaultUnit,
+      });
     })();
+    if (merchantChanged) {
+      revokeDeviceCapabilities(ctx, device.id, 'merchant_reassigned', request.log);
+    }
     return { device: deviceView(loadDevice(device.id), now()) };
   });
 
@@ -332,9 +491,10 @@ export default async function adminRoutes(app, { ctx }) {
     const device = loadDevice(request.params.id);
     if (device.status === 'disabled') throw new HttpError(409, 'INVALID_STATUS', '设备已停用');
     db.transaction(() => {
-      db.prepare("UPDATE device SET status = 'disabled' WHERE id = ?").run(device.id);
+      db.prepare("UPDATE device SET status = 'disabled', rt_epoch = rt_epoch + 1 WHERE id = ?").run(device.id);
       audit(request, 'device.disable', 'device', device.id, { from: device.status });
     })();
+    revokeDeviceCapabilities(ctx, device.id, 'device_disabled', request.log);
     return { device: deviceView(loadDevice(device.id), now()) };
   });
 
@@ -354,6 +514,8 @@ export default async function adminRoutes(app, { ctx }) {
     const device = loadDevice(request.params.id);
     if (device.status !== 'pending') throw new HttpError(409, 'INVALID_STATUS', '只能删除待绑定的设备');
     db.transaction(() => {
+      db.prepare('DELETE FROM device_content WHERE device_id = ?').run(device.id);
+      db.prepare('DELETE FROM device_power_command WHERE device_id = ?').run(device.id);
       db.prepare('DELETE FROM device WHERE id = ?').run(device.id);
       audit(request, 'device.delete', 'device', device.id, { code: device.code });
     })();
@@ -362,17 +524,38 @@ export default async function adminRoutes(app, { ctx }) {
 
   // ---------- 平台设置（ACC-04、ACC-05） ----------
 
-  app.get('/admin/settings', async () => getSettings(db));
+  const adminSettingsView = () => ({
+    ...getSettings(db),
+    domesticTrainMinMinutes: domesticTrainSettings(db).min,
+    domesticTrainMaxMinutes: domesticTrainSettings(db).max,
+    maintenancePinConfigured: isMaintenancePinConfigured(db, ctx.config.deviceMaintenance?.defaultPin),
+  });
+
+  app.get('/admin/settings', async () => adminSettingsView());
 
   app.put('/admin/settings', { schema: { body: settingsBody } }, async (request) => {
     const patch = { ...request.body };
+    const newPin = patch.deviceMaintenancePin;
+    delete patch.deviceMaintenancePin;
+    const train = { domesticTrainMinMinutes: patch.domesticTrainMinMinutes, domesticTrainMaxMinutes: patch.domesticTrainMaxMinutes };
+    delete patch.domesticTrainMinMinutes;
+    delete patch.domesticTrainMaxMinutes;
     if (patch.platformName !== undefined) {
       patch.platformName = patch.platformName.trim();
       if (!patch.platformName) throw new HttpError(400, 'BAD_REQUEST', '平台名称不能为空');
     }
-    const changed = updateSettings(db, patch, now());
-    audit(request, 'settings.update', 'setting', '', { changed });
-    return getSettings(db);
+    const t = now();
+    const changed = db.transaction(() => {
+      const updated = updateSettings(db, patch, t);
+      updated.push(...updateDomesticTrainSettings(db, train, t));
+      if (newPin !== undefined) {
+        setMaintenancePin(db, newPin, t);
+        updated.push('deviceMaintenancePin');
+      }
+      audit(request, 'settings.update', 'setting', '', { changed: updated });
+      return updated;
+    })();
+    return adminSettingsView();
   });
 
   // 上传 Logo / 登录背景（ACC-04、ACC-05）：按文件头校验，存 media/site/，旧的上传图删除
@@ -382,40 +565,52 @@ export default async function adminRoutes(app, { ctx }) {
     if (!file?.length) throw new HttpError(400, 'BAD_REQUEST', '请选择图片');
     const image = detectImage(file);
     if (!image) throw new HttpError(400, 'UNSUPPORTED_MEDIA', '只支持 JPG、PNG、WebP 图片');
-    const old = getSettings(db)[field];
     const key = await storage.put('site', file, image.ext);
     const url = `media/${key}`;
+    let old = '';
     try {
-      db.transaction(() => {
+      old = db.transaction(() => {
+        const prev = getSettings(db)[field];
         updateSettings(db, { [field]: url }, now());
         audit(request, 'settings.update', 'setting', '', { changed: [field], upload: true });
+        return prev;
       })();
     } catch (error) {
-      await storage.remove(key);
+      await storage.remove(key).catch(() => {});
       throw error;
     }
-    if (old.startsWith('media/site/')) await storage.remove(old.slice('media/'.length)).catch(() => {});
-    return getSettings(db);
+    if (SITE_MEDIA_RE.test(old) && old !== url) {
+      await storage.remove(old.slice('media/'.length)).catch(() => {});
+    }
+    return adminSettingsView();
   });
 
   // ---------- 审计日志（ACC-08） ----------
+
+  function auditFilter({ beforeId = null, action = null, from = null, to = null }) {
+    const clauses = [];
+    const args = [];
+    if (beforeId !== null) { clauses.push('l.id < ?'); args.push(beforeId); }
+    if (action !== null) { clauses.push('l.action = ?'); args.push(action); }
+    if (from !== null) { clauses.push('l.created_at >= ?'); args.push(from); }
+    if (to !== null) { clauses.push('l.created_at <= ?'); args.push(to); }
+    return { whereSql: clauses.length ? `WHERE ${clauses.join(' AND ')}` : '', args };
+  }
 
   app.get(
     '/admin/audit-logs',
     { schema: { querystring: auditQuery } },
     async (request) => {
       const { limit, beforeId = null, action = null, from = null, to = null } = request.query;
+      const { whereSql, args } = auditFilter({ beforeId, action, from, to });
       const items = db
         .prepare(
           `SELECT l.id, l.actor_id, a.username AS actor, l.action, l.target_type, l.target_id, l.detail, l.ip, l.created_at
              FROM audit_log l LEFT JOIN account a ON a.id = l.actor_id
-            WHERE (@beforeId IS NULL OR l.id < @beforeId)
-              AND (@action IS NULL OR l.action = @action)
-              AND (@from IS NULL OR l.created_at >= @from)
-              AND (@to IS NULL OR l.created_at <= @to)
-            ORDER BY l.id DESC LIMIT @limit`,
+            ${whereSql}
+            ORDER BY l.id DESC LIMIT ?`,
         )
-        .all({ beforeId, action, from, to, limit })
+        .all(...args, limit)
         .map((r) => ({
           id: r.id,
           actorId: r.actor_id,
@@ -434,16 +629,15 @@ export default async function adminRoutes(app, { ctx }) {
   // 导出审计日志（.xls），筛选同列表，新的在前，最多 AUDIT_EXPORT_MAX 行
   app.get('/admin/audit-logs/export', { schema: { querystring: auditExportQuery } }, async (request, reply) => {
     const { action = null, from = null, to = null } = request.query;
+    const { whereSql, args } = auditFilter({ action, from, to });
     const rows = db
       .prepare(
         `SELECT l.id, a.username AS actor, l.action, l.target_type, l.target_id, l.detail, l.ip, l.created_at
            FROM audit_log l LEFT JOIN account a ON a.id = l.actor_id
-          WHERE (@action IS NULL OR l.action = @action)
-            AND (@from IS NULL OR l.created_at >= @from)
-            AND (@to IS NULL OR l.created_at <= @to)
-          ORDER BY l.id DESC LIMIT @limit`,
+          ${whereSql}
+          ORDER BY l.id DESC LIMIT ?`,
       )
-      .all({ action, from, to, limit: AUDIT_EXPORT_MAX });
+      .all(...args, AUDIT_EXPORT_MAX);
     const xml = spreadsheetXml([
       {
         name: '操作日志',

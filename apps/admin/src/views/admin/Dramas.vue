@@ -106,7 +106,7 @@
 <script setup>
 import { Search } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { api, mediaUrl } from '../../api.js';
 import LoadError from '../../components/LoadError.vue';
 import { useListQuery } from '../../composables/useListQuery.js';
@@ -150,15 +150,19 @@ function garmentNames(ids = []) {
     .join('、');
 }
 
+let loadSeq = 0;
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
-    items.value = (await api('admin/dramas')).items;
+    const res = await api('admin/dramas');
+    if (seq !== loadSeq) return;
+    items.value = res.items;
     loadError.value = '';
   } catch (e) {
-    loadError.value = e.message || '加载失败';
+    if (seq === loadSeq) loadError.value = e.message || '加载失败';
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
@@ -237,6 +241,7 @@ function resetForm() {
 }
 
 async function submit() {
+  if (dialog.saving) return;
   if (!(await formRef.value.validate().catch(() => false))) return;
   const fd = new FormData();
   // 文本字段放在文件前，服务端流式读取时先拿到
@@ -262,6 +267,9 @@ async function submit() {
 onMounted(() => {
   load();
   loadGarments();
+});
+onBeforeUnmount(() => {
+  if (preview.value) URL.revokeObjectURL(preview.value);
 });
 </script>
 

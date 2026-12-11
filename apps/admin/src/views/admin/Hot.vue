@@ -73,15 +73,19 @@ const rows = computed(() => {
 
 const rowClass = ({ row }) => (row.removed ? 'row-removed' : '');
 
+let loadSeq = 0;
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
-    items.value = (await api('admin/hot')).items;
+    const res = await api('admin/hot');
+    if (seq !== loadSeq) return;
+    items.value = res.items;
     loadError.value = '';
   } catch (e) {
-    loadError.value = e.message || '加载失败';
+    if (seq === loadSeq) loadError.value = e.message || '加载失败';
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 

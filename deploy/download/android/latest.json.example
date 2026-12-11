@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "versionCode": 10001,
+  "versionName": "1.0.1",
+  "minAndroidSdk": 29,
+  "apkUrl": "https://ntylxxgc.top/mc/download/android/ShanshangLive-Android-1.0.1.apk",
+  "sha256": "replace-with-64-char-lowercase-sha256-of-release-apk",
+  "sizeBytes": 4194304,
+  "mandatory": false,
+  "releaseNotes": "闪裳Live 安卓广告机 Kiosk 更新说明"
+}

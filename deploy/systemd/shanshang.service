@@ -5,8 +5,8 @@
 #   install -m 644 shanshang.service /etc/systemd/system/shanshang.service
 #   systemctl daemon-reload && systemctl enable --now shanshang
 # 日志：journalctl -u shanshang -f
-# node 路径以 `command -v node` 为准（需 Node >= 20.6）；用 nvm 装的 node 在 /root 下，服务用户读不到，
-# 请用系统包或 NodeSource 安装到 /usr/bin。
+# Node.js 22 由部署脚本安装到 /opt/node-current，并通过 /usr/local/bin/node 提供给 systemd；
+# 不依赖 root 用户的 nvm 环境。
 
 [Unit]
 Description=ShanShang Live server (Fastify)
@@ -19,7 +19,7 @@ Group=shanshang
 # current 是指向 releases/<版本> 的软链，重启时生效新版本
 WorkingDirectory=/opt/shanshang/current/server
 EnvironmentFile=/etc/shanshang/server.env
-ExecStart=/usr/bin/node src/server.js
+ExecStart=/usr/local/bin/node src/server.js
 Restart=on-failure
 RestartSec=5
 # server.js 收到 SIGTERM 会关闭 HTTP 与数据库
@@ -37,10 +37,7 @@ PrivateTmp=true
 PrivateDevices=true
 ProtectKernelTunables=true
 ProtectKernelModules=true
-ProtectKernelLogs=true
 ProtectControlGroups=true
-ProtectClock=true
-ProtectHostname=true
 RestrictSUIDSGID=true
 RestrictRealtime=true
 RestrictNamespaces=true

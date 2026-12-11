@@ -330,3 +330,122 @@ test('导出 Excel：SpreadsheetML，含各工作表，内容转义，总后台�
 
   assert.equal((await s.inject('GET', '/api/admin/stats/export?from=2026-10-31&to=2026-10-30', s.admin)).statusCode, 400);
 });
+
+test('设备使用人次：有操作才算 1 人次、试穿人次与同口径次数时长、拍照；商家只看自己的设备；导出写审计', async (t) => {
+  const s = await setup();
+  t.after(() => s.h.close());
+  const m1 = await s.merchant('shop01', '测试女装');
+  const m2 = await s.merchant('shop02', '测试男装');
+  const g1 = await s.garment(m1, '连衣裙 A');
+  const g1b = await s.garment(m1, '衬衫 B');
+  const g2 = await s.garment(m2, '夹克 C');
+  async function bound(name, m) {
+    const dev = (await s.h.app.inject({ method: 'POST', url: '/api/device/register' })).json();
+    const r = await s.inject('POST', '/api/admin/devices/bind', s.admin, { code: dev.code, name, ...(m ? { merchantId: m.id } : {}) });
+    dev.id = r.json().device?.id;
+    assert.ok(dev.id, r.body);
+    return dev;
+  }
+  const a = await bound('A 机', m1);
+  const b = await bound('B 机', m2);
+  const c = await bound('C 机');
+  await s.device({ bind: false }); // 未激活、没用过的设备不列出
+  const Y = T0 - 24 * 3600_000; // 北京时间 2026-10-29 16:00
+  const view = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  async function report(dev, sessionId, events) {
+    const r = await s.send(dev, events, sessionId);
+    assert.equal(r.statusCode, 200, r.body);
+    assert.equal(r.json().skipped, 0, r.body);
+  }
+
+  // A 机前一天：1 人次试穿 1 件
+  await report(a, 'sess-a0000001', [
+    { seq: 0, type: 'tryon_start', ts: Y, garmentId: g1 },
+    { seq: 1, type: 'tryon_end', ts: Y + 20_000, garmentId: g1, durationMs: 20_000 },
+  ]);
+  // A 机当天：甲试穿两件（30 秒内同一件重复出画面不计，单次时长上限 10 分钟）并拍照；乙只点了品牌；
+  // 刷新页面后首页自动展示服饰只有曝光，不算人次
+  await report(a, 'sess-a0000002', [
+    { seq: 0, type: 'garment_impression', ts: T0, garmentId: g1, viewKey: view(1) },
+    { seq: 1, type: 'garment_click', ts: T0 + 1_000, garmentId: g1 },
+    { seq: 2, type: 'tryon_start', ts: T0 + 2_000, garmentId: g1 },
+    { seq: 3, type: 'tryon_start', ts: T0 + 12_000, garmentId: g1 },
+    { seq: 4, type: 'tryon_end', ts: T0 + 62_000, garmentId: g1, durationMs: 60_000 },
+    { seq: 5, type: 'tryon_start', ts: T0 + 63_000, garmentId: g1b },
+    { seq: 6, type: 'tryon_end', ts: T0 + 70_000, garmentId: g1b, durationMs: 15 * MIN },
+    { seq: 7, type: 'snapshot_create', ts: T0 + 71_000, garmentId: g1b, snapshotId: 1 },
+  ]);
+  await report(a, 'sess-a0000003', [{ seq: 0, type: 'brand_click', ts: T0 + 2 * MIN, merchantId: m1.id }]);
+  await report(a, 'sess-a0000004', [{ seq: 0, type: 'garment_impression', ts: T0 + 3 * MIN, garmentId: g1, viewKey: view(2) }]);
+  // B 机当天：1 人次试穿 1 件
+  await report(b, 'sess-b0000001', [
+    { seq: 0, type: 'tryon_start', ts: T0, garmentId: g2 },
+    { seq: 1, type: 'tryon_end', ts: T0 + 30_000, garmentId: g2, durationMs: 30_000 },
+  ]);
+
+  const get = async (url, cookie = s.admin) => {
+    const r = await s.inject('GET', url, cookie);
+    assert.equal(r.statusCode, 200, r.body);
+    return r.json();
+  };
+  const range = 'from=2026-10-29&to=2026-10-30';
+  const all = await get(`/api/admin/stats/devices?${range}`);
+  assert.deepEqual(all.totals, { sessions: 4, tryonSessions: 3, tryonCount: 4, tryonMs: 710_000, snapshotCount: 1, activeDevices: 2 });
+  assert.deepEqual(all.daily, [
+    { day: '2026-10-29', sessions: 1, tryonSessions: 1, tryonCount: 1, tryonMs: 20_000, snapshotCount: 0 },
+    { day: '2026-10-30', sessions: 3, tryonSessions: 2, tryonCount: 3, tryonMs: 690_000, snapshotCount: 1 },
+  ]);
+  assert.deepEqual(all.byDevice.map((d) => d.deviceId), [a.id, b.id, c.id]);
+  const [da, , dc] = all.byDevice;
+  assert.equal(da.deviceName, 'A 机');
+  assert.equal(da.merchantId, m1.id);
+  assert.equal(da.brandName, '测试女装');
+  assert.deepEqual(
+    { sessions: da.sessions, tryonSessions: da.tryonSessions, tryonCount: da.tryonCount, tryonMs: da.tryonMs, snapshotCount: da.snapshotCount },
+    { sessions: 3, tryonSessions: 2, tryonCount: 3, tryonMs: 680_000, snapshotCount: 1 },
+  );
+  // 最后使用时间取最后一条操作，不含曝光
+  assert.equal(da.lastUsedAt, T0 + 2 * MIN);
+  assert.equal(dc.merchantId, null);
+  assert.equal(dc.sessions, 0);
+  assert.equal(dc.lastUsedAt, null);
+  assert.deepEqual(all.byDayDevice.map((r) => [r.day, r.deviceId, r.sessions]), [
+    ['2026-10-29', a.id, 1],
+    ['2026-10-30', a.id, 2],
+    ['2026-10-30', b.id, 1],
+  ]);
+
+  // 总后台筛选：所属商家按设备当前分配、单台设备；不传日期默认近 30 天
+  const byMerchant = await get(`/api/admin/stats/devices?${range}&merchantId=${m1.id}`);
+  assert.deepEqual(byMerchant.byDevice.map((d) => d.deviceId), [a.id]);
+  assert.equal(byMerchant.totals.sessions, 3);
+  assert.equal((await get(`/api/admin/stats/devices?${range}&deviceId=${b.id}`)).totals.sessions, 1);
+  const recent = await get('/api/admin/stats/devices');
+  assert.equal(recent.daily.length, 30);
+  assert.equal(recent.range.to, '2026-10-30');
+  assert.equal(recent.totals.sessions, 4);
+
+  // 商家只看分配给自己的设备，不能自己传 merchantId
+  const own = await get(`/api/merchant/stats/devices?${range}`, m1.cookie);
+  assert.deepEqual(own.byDevice.map((d) => d.deviceId), [a.id]);
+  assert.equal(own.totals.tryonCount, 3);
+  assert.deepEqual((await get(`/api/merchant/stats/devices?${range}`, m2.cookie)).byDevice.map((d) => d.deviceId), [b.id]);
+  assert.equal((await s.inject('GET', `/api/merchant/stats/devices?${range}&merchantId=${m2.id}`, m1.cookie)).statusCode, 400);
+
+  // 导出：总后台多一列所属商家并写审计；人均试穿件数保留 1 位小数，时长按秒
+  const x = await s.inject('GET', `/api/admin/stats/devices/export?${range}`, s.admin);
+  assert.equal(x.statusCode, 200, x.body);
+  assert.match(x.headers['content-type'], /^application\/vnd\.ms-excel/);
+  assert.ok(decodeURIComponent(x.headers['content-disposition'].split("''")[1]).endsWith('设备使用统计_2026-10-29_2026-10-30.xls'));
+  for (const name of ['汇总', '按日', '按设备', '按日按设备', '口径说明']) assert.ok(x.body.includes(`ss:Name="${name}"`), name);
+  assert.ok(x.body.includes('所属商家'));
+  assert.ok(x.body.includes('<Data ss:Type="String">未分配</Data>'));
+  assert.ok(x.body.includes('<Data ss:Type="Number">1.5</Data>'));
+  assert.ok(x.body.includes('<Data ss:Type="Number">710</Data>'));
+  const logs = (await s.inject('GET', '/api/admin/audit-logs', s.admin)).json().items;
+  assert.deepEqual(logs.find((l) => l.action === 'stats.devices.export').detail, { from: '2026-10-29', to: '2026-10-30', merchantId: null, deviceId: null });
+  const mx = await s.inject('GET', `/api/merchant/stats/devices/export?${range}`, m1.cookie);
+  assert.equal(mx.statusCode, 200, mx.body);
+  assert.ok(mx.body.includes('ss:Name="按设备"'));
+  assert.ok(!mx.body.includes('所属商家'));
+});

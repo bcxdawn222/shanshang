@@ -51,7 +51,7 @@ export function scoreGarment(g, weights = {}) {
 
 /** 相似度：同商家、同品类、同主色三项的命中比例 */
 export function similarity(a, b) {
-  return ((a.merchantId === b.merchantId) + (a.category === b.category) + (a.color === b.color)) / 3;
+  return ((a.merchantId != null && a.merchantId === b.merchantId) + (Boolean(a.category) && a.category === b.category) + (Boolean(a.color) && a.color === b.color)) / 3;
 }
 
 /** MMR 重排：每步选 λ·相关度 − (1−λ)·与已选最大相似度 最大者；相关度归一化到 [0,1] */
@@ -114,7 +114,7 @@ export function recommend(garments, { gender, weights = {}, rng = Math.random, c
  * 轮盘 / 幸运色匹配：cell = { label, color?, scene? }，返回 3~6 件服饰数组。
  * 先在主色或场景命中的服饰里推荐，不足时用其余同性别服饰补齐（不重复）。
  */
-export function matchWheel(garments, cell, { gender, rng = Math.random, count = 6 } = {}) {
+export function matchWheel(garments, cell, { gender = '', rng = Math.random, count = 6 } = {}) {
   const n = Math.max(3, Math.min(6, count));
   const pool = garments.filter((g) => !gender || g.gender === gender);
   const hit = (g) => (cell.color && g.color === cell.color) || (cell.scene && (g.scenes ?? []).includes(cell.scene));

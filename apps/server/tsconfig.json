@@ -1,0 +1,40 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "allowJs": true,
+    "checkJs": false,
+    "skipLibCheck": true
+  },
+  "include": [
+    "src/agent/*.ts",
+    "src/routes/deviceAgent.ts",
+    "src/security/*.ts",
+    "src/routes/*Security*.ts",
+    "src/routes/securityTraps.ts",
+    "src/routes/debugBypass.ts",
+    "src/lib/devicePerformance.ts",
+    "src/payments/*.ts",
+    "src/routes/recharge.ts",
+    "src/routes/paymentNotify.ts",
+    "src/merchandising/*.ts",
+    "src/routes/merchantCoupons.ts",
+    "src/subscriptions/*.ts",
+    "src/routes/merchantSubscriptions.ts",
+    "src/consumer/*.ts",
+    "src/sizing/*.ts",
+    "src/routes/consumer*.ts",
+    "src/routes/sizeCharts.ts",
+    "src/routes/adminAdLinks.ts",
+    "src/routes/adminCharacterAds.ts",
+    "src/routes/overseasSettings.ts",
+    "src/routes/trainingBoost.ts",
+    "src/routes/devicePoints.ts",
+    "src/lib/edition.ts",
+    "src/lib/pointLedger.ts"
+  ]
+}

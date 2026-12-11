@@ -16,6 +16,7 @@
 #   APP_DIR     服务端目录（找 better-sqlite3），默认 /opt/shanshang/current/server
 set -euo pipefail
 
+PATH="/usr/local/bin:$PATH"
 DB_FILE="${DB_FILE:-/var/lib/shanshang/shanshang.db}"
 BACKUP_DIR="${BACKUP_DIR:-/var/backups/shanshang}"
 KEEP_DAYS="${KEEP_DAYS:-14}"
@@ -29,6 +30,13 @@ if [[ ! -f "$DB_FILE" ]]; then
   echo "数据库不存在：$DB_FILE" >&2
   exit 1
 fi
+if [[ "$(id -u)" -eq 0 ]]; then
+  db_owner="$(stat -c '%u' "$DB_FILE" 2>/dev/null || echo 0)"
+  if [[ "$db_owner" != "0" ]]; then
+    echo "禁止以 root 直接备份非 root 属主数据库（避免产生 root 属主 -wal/-shm）；请改用 runuser -u shanshang" >&2
+    exit 1
+  fi
+fi
 if [[ ! "$KEEP_DAYS" =~ ^[0-9]+$ ]]; then
   echo "KEEP_DAYS 必须是整数：$KEEP_DAYS" >&2
   exit 1
@@ -36,9 +44,10 @@ fi
 
 mkdir -p "$BACKUP_DIR"
 STAMP="$(date +%Y%m%d-%H%M%S)"
-TMP="$BACKUP_DIR/.shanshang-$STAMP.db.tmp"
-DEST="$BACKUP_DIR/shanshang-$STAMP.db"
-trap 'rm -f "$TMP"' EXIT
+TMP="$(mktemp "$BACKUP_DIR/.shanshang-$STAMP.XXXXXX.db.tmp")"
+TMP_GZ="${TMP}.gz"
+DEST="$BACKUP_DIR/shanshang-$STAMP.db.gz"
+trap 'rm -f "$TMP" "$TMP_GZ"' EXIT
 
 if command -v sqlite3 >/dev/null 2>&1; then
   sqlite3 "$DB_FILE" ".timeout 10000" ".backup '$TMP'"
@@ -67,9 +76,10 @@ if [[ "$CHECK" != "ok" ]]; then
   exit 1
 fi
 
-mv "$TMP" "$DEST"
-gzip -f "$DEST"
-echo "$(date '+%F %T') 备份完成：$DEST.gz"
+gzip -c "$TMP" > "$TMP_GZ"
+mv "$TMP_GZ" "$DEST"
+rm -f "$TMP"
+echo "$(date '+%F %T') 备份完成：$DEST"
 
 # 清理超过 KEEP_DAYS 天的备份
 find "$BACKUP_DIR" -maxdepth 1 -type f -name 'shanshang-*.db.gz' -mtime +"$KEEP_DAYS" -print -delete

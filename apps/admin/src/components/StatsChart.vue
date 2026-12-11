@@ -11,9 +11,9 @@
           <span class="swatch swatch-line" />
           {{ label }}
         </span>
-        <span class="legend-item">
+        <span v-if="showAverage" class="legend-item">
           <span class="swatch swatch-avg" />
-          日均 {{ format(avgLabel) }}
+          {{ averageLabel }} {{ format(avgLabel) }}
         </span>
       </div>
       <svg class="chart" :viewBox="`0 0 ${W} ${H}`" :width="W" :height="H" role="img" :aria-label="ariaLabel">
@@ -21,11 +21,15 @@
           <line :x1="L" :x2="W - R" :y1="t.y" :y2="t.y" class="grid" :class="{ base: t.v === 0 }" />
           <text :x="L - 8" :y="t.y + 4" text-anchor="end" class="axis">{{ format(t.v) }}</text>
         </g>
-        <text v-for="p in xLabels" :key="p.day" :x="p.x" :y="H - 8" text-anchor="middle" class="axis">{{ p.day.slice(5) }}</text>
-        <path v-if="points.length > 1" :d="areaPath" class="area" />
-        <line v-if="avg > 0" :x1="L" :x2="W - R" :y1="y(avg)" :y2="y(avg)" class="avg" />
-        <polyline v-if="points.length > 1" :points="points.map((p) => `${p.x},${p.y}`).join(' ')" class="line" />
-        <template v-if="points.length <= dotLimit">
+        <text v-for="p in xLabels" :key="p.day" :x="p.x" :y="H - 8" text-anchor="middle" class="axis">{{ xLabel(p.day) }}</text>
+        <path v-if="kind === 'line' && points.length > 1" :d="areaPath" class="area" />
+        <line v-if="showAverage && avg > 0" :x1="L" :x2="W - R" :y1="y(avg)" :y2="y(avg)" class="avg" />
+        <template v-if="kind === 'bar'">
+          <rect v-for="p in points" :key="p.day" :x="p.x - barWidth / 2" :y="p.y" :width="barWidth"
+            :height="Math.max(0, y(0) - p.y)" class="bar"><title>{{ p.day }}：{{ format(p.v) }}</title></rect>
+        </template>
+        <polyline v-if="kind === 'line' && points.length > 1" :points="points.map((p) => `${p.x},${p.y}`).join(' ')" class="line" />
+        <template v-if="kind === 'line' && points.length <= dotLimit">
           <circle v-for="p in points" :key="p.day" :cx="p.x" :cy="p.y" r="3.5" class="dot">
             <title>{{ p.day }}：{{ format(p.v) }}</title>
           </circle>
@@ -46,6 +50,10 @@ const props = defineProps({
   integer: { type: Boolean, default: true },
   format: { type: Function, default: (v) => String(v) },
   emptyText: { type: String, default: '所选日期范围内暂无数据' },
+  kind: { type: String, default: 'line', validator: (value) => ['line', 'bar'].includes(value) },
+  xLabel: { type: Function, default: (value) => value.slice(5) },
+  averageLabel: { type: String, default: '日均' },
+  showAverage: { type: Boolean, default: true },
 });
 
 // 宽度跟随容器（ResizeObserver），高度窄屏略低
@@ -63,7 +71,7 @@ onMounted(() => {
   if (!wrap.value || typeof ResizeObserver === 'undefined') return;
   ro = new ResizeObserver(([entry]) => {
     const w = Math.round(entry.contentRect.width);
-    if (w > 0) W.value = Math.max(280, w);
+    if (w > 0) W.value = Math.max(160, w);
   });
   ro.observe(wrap.value);
 });
@@ -98,7 +106,7 @@ const points = computed(() => {
   return props.data.map((d, i) => ({
     day: d.day,
     v: d.value || 0,
-    x: L + (n === 1 ? inner / 2 : (i * inner) / (n - 1)),
+    x: L + (props.kind === 'bar' ? inner * (i + 0.5) / n : n === 1 ? inner / 2 : (i * inner) / (n - 1)),
     y: y(d.value || 0),
   }));
 });
@@ -110,6 +118,7 @@ const areaPath = computed(() => {
 });
 
 // x 轴标签间距约 72px，避免重叠
+const barWidth = computed(() => Math.min(36, (W.value - L - R) / Math.max(1, props.data.length) * 0.6));
 const xLabels = computed(() => {
   const max = Math.max(2, Math.floor((W.value - L - R) / 72));
   const step = Math.max(1, Math.ceil(points.value.length / max));
@@ -124,7 +133,7 @@ const avg = computed(() => (props.data.length ? total.value / props.data.length 
 const avgLabel = computed(() => (props.integer ? Math.round(avg.value * 10) / 10 : avg.value));
 
 const ariaLabel = computed(
-  () => `${props.label}按日折线图，共 ${props.data.length} 天，合计 ${props.format(total.value)}`,
+  () => `${props.label}按日${props.kind === 'bar' ? '柱状' : '折线'}图，共 ${props.data.length} 天${props.showAverage ? `，合计 ${props.format(total.value)}` : ''}`,
 );
 </script>
 
@@ -195,6 +204,7 @@ const ariaLabel = computed(
   stroke: var(--el-color-primary);
   stroke-width: 2;
 }
+.bar { fill: var(--el-color-primary); opacity: 0.75; }
 .chart-empty {
   padding: 24px 0;
 }

@@ -75,7 +75,7 @@ test('扣费：按秒累计、默认 1 积分/分钟，扣到服饰所属商家�
     ],
   });
   assert.equal(r.statusCode, 200, r.body);
-  assert.deepEqual(r.json(), { accepted: 2, duplicates: 0, skipped: 0 });
+  assert.deepEqual(r.json(), { accepted: 2, duplicates: 0, skipped: 0, balance: null, lowPointsAlert: false });
   // 45000ms → 750 毫积分；1499ms → round(24.98) = 25
   assert.equal(s.balance(), 100_000 - 750 - 25);
 
@@ -112,8 +112,8 @@ test('幂等：同一 device + session + seq 重复上报不重复扣费；换�
   const b = await s.device();
   const payload = { sessionId: 'sess-dup-1', segments: [{ seq: 0, garmentId: g, durationMs: 60_000 }] };
 
-  assert.deepEqual((await s.report(a.token, payload)).json(), { accepted: 1, duplicates: 0, skipped: 0 });
-  assert.deepEqual((await s.report(a.token, payload)).json(), { accepted: 0, duplicates: 1, skipped: 0 });
+  assert.deepEqual((await s.report(a.token, payload)).json(), { accepted: 1, duplicates: 0, skipped: 0, balance: null, lowPointsAlert: false });
+  assert.deepEqual((await s.report(a.token, payload)).json(), { accepted: 0, duplicates: 1, skipped: 0, balance: null, lowPointsAlert: false });
   // 一次请求里混合重复和新段
   const mixed = await s.report(a.token, {
     sessionId: 'sess-dup-1',
@@ -122,7 +122,7 @@ test('幂等：同一 device + session + seq 重复上报不重复扣费；换�
       { seq: 1, garmentId: g, durationMs: 60_000 },
     ],
   });
-  assert.deepEqual(mixed.json(), { accepted: 1, duplicates: 1, skipped: 0 });
+  assert.deepEqual(mixed.json(), { accepted: 1, duplicates: 1, skipped: 0, balance: null, lowPointsAlert: false });
   assert.equal(s.balance(), 98_000);
 
   assert.equal((await s.report(b.token, payload)).json().accepted, 1, '另一台设备同 session/seq 不算重复');
@@ -148,7 +148,7 @@ test('不存在或已删除的服饰跳过，计入 skipped，不扣费', async 
       { seq: 2, garmentId: g, durationMs: 60_000 },
     ],
   });
-  assert.deepEqual(r.json(), { accepted: 1, duplicates: 0, skipped: 2 });
+  assert.deepEqual(r.json(), { accepted: 1, duplicates: 0, skipped: 2, balance: null, lowPointsAlert: false });
   assert.equal(s.balance(), 9_000);
 });
 
@@ -255,14 +255,14 @@ test('积分对账（PT-06）：余额快照与流水之和一致时 diff 为 0�
   assert.equal((await s.inject('GET', '/api/admin/points/reconcile', null)).statusCode, 401);
 });
 
-test('商家只看自己的流水；充值信息可见，xmaxRatio 不出现在任何商家接口', async (t) => {
+test('商家只看自己的流水；充值信息可见，computeRatio 不出现在任何商家接口', async (t) => {
   const s = await setup();
   t.after(() => s.h.close());
   const other = await registerMerchant(s.h.app, { username: 'shop02', brandName: '别家' });
   await approve(s.h.app, s.admin, other.id);
   await s.adjust(s.m.id, 'add', 10, '给本店');
   await s.adjust(other.id, 'add', 20, '给别家');
-  await s.inject('PUT', '/api/admin/points/config', s.admin, { xmaxRatio: '1:10', rechargeContact: '微信 shanshang' });
+  await s.inject('PUT', '/api/admin/points/config', s.admin, { computeRatio: '1:10', rechargeContact: '微信 shanshang' });
 
   const mine = (await s.inject('GET', '/api/merchant/points/ledger', s.m.cookie)).json();
   assert.equal(mine.total, 1);
@@ -270,11 +270,16 @@ test('商家只看自己的流水；充值信息可见，xmaxRatio 不出现在�
   assert.equal(mine.items[0].merchantId, s.m.id);
 
   const recharge = await s.inject('GET', '/api/merchant/recharge', s.m.cookie);
-  assert.deepEqual(recharge.json(), { contact: '微信 shanshang', qrUrl: '' });
+  const { uiMode, state, providers, ...legacyRecharge } = recharge.json();
+  assert.deepEqual(legacyRecharge, { contact: '微信 shanshang', qrUrl: '', onlineAvailable: false, packages: [], plan: null });
+  assert.equal(uiMode, 'domestic');
+  assert.equal(state, 'unconfigured');
+  assert.equal(providers[0].provider, 'wechat');
+  assert.equal(providers[0].enabled, false);
 
   for (const url of ['/api/merchant/points', '/api/merchant/points/ledger', '/api/merchant/recharge', '/api/merchant/profile']) {
     const body = (await s.inject('GET', url, s.m.cookie)).body;
-    assert.ok(!body.includes('xmaxRatio') && !body.includes('1:10'), `${url} 泄露换算比例`);
+    assert.ok(!body.includes('computeRatio') && !body.includes('xmaxRatio') && !body.includes('1:10'), `${url} 泄露换算比例`);
   }
 
   // 未审核商家不能看积分
@@ -293,11 +298,12 @@ test('积分配置：部分更新、范围校验、写审计；收款码上传�
   assert.deepEqual(await get(), {
     pointsPerMinute: 1,
     hideThreshold: 5,
-    xmaxRatio: '',
+    computeRatio: '',
     rechargeContact: '',
     rechargeQrUrl: '',
     tryonMaxMinutes: 5,
     idleMinutes: 4,
+    rechargePackages: [{ id: 'compute-1h', name: '1小时算力', amountFen: 3900, pointsMilli: 60000, enabled: false, provider: 'wechat', currency: 'CNY' }],
   });
 
   const put = (payload) => s.inject('PUT', '/api/admin/points/config', s.admin, payload);
@@ -307,7 +313,7 @@ test('积分配置：部分更新、范围校验、写审计；收款码上传�
     { pointsPerMinute: 100.5 },
     { hideThreshold: -1 },
     { hideThreshold: 100_001 },
-    { xmaxRatio: 'x'.repeat(21) },
+    { computeRatio: 'x'.repeat(21) },
     { rechargeContact: 'x'.repeat(201) },
     { tryonMaxMinutes: 0 },
     { tryonMaxMinutes: 31 },
@@ -318,14 +324,14 @@ test('积分配置：部分更新、范围校验、写审计；收款码上传�
     assert.equal((await put(bad)).statusCode, 400, JSON.stringify(bad));
   }
 
-  const ok = await put({ pointsPerMinute: 0.5, xmaxRatio: '1:10', tryonMaxMinutes: 30 });
+  const ok = await put({ pointsPerMinute: 0.5, computeRatio: '1:10', tryonMaxMinutes: 30 });
   assert.equal(ok.statusCode, 200, ok.body);
-  assert.deepEqual(ok.json(), { ...(await get()), pointsPerMinute: 0.5, xmaxRatio: '1:10', tryonMaxMinutes: 30 });
+  assert.deepEqual(ok.json(), { ...(await get()), pointsPerMinute: 0.5, computeRatio: '1:10', tryonMaxMinutes: 30 });
   assert.equal((await get()).hideThreshold, 5, '未传的字段不变');
 
   const logs = (await s.inject('GET', '/api/admin/audit-logs', s.admin)).json().items;
   const cfg = logs.find((x) => x.action === 'points.config');
-  assert.deepEqual(cfg.detail.changed.sort(), ['pointsPerMinute', 'tryonMaxMinutes', 'xmaxRatio']);
+  assert.deepEqual(cfg.detail.changed.sort(), ['computeRatio', 'pointsPerMinute', 'tryonMaxMinutes']);
 
   // 收款码：非图片拒绝；图片存储后返回 config，可公开读取
   const upload = (file) => {
@@ -421,7 +427,19 @@ test('心跳与背景：未绑定也可心跳；2 分钟内在线；总后台设
   const pending = await s.device({ bind: false });
   const hb = await s.h.app.inject({ method: 'POST', url: '/api/device/heartbeat', headers: bearer(pending.token) });
   assert.equal(hb.statusCode, 200);
-  assert.deepEqual(hb.json(), { ok: true, background: 'black', serverTime: s.h.db ? hb.json().serverTime : 0 });
+  assert.deepEqual(hb.json(), {
+    ok: true,
+    status: 'pending',
+    code: pending.code,
+    merchantId: null,
+    background: 'black',
+    sizingEnabled: false,
+    defaultLocale: 'zh',
+    defaultUnit: 'metric',
+    serverTime: s.h.db ? hb.json().serverTime : 0,
+    powerCommand: null, powerOffAt: null, sleepWindow: null,
+    pointsBalance: null, lowPointsWarnThreshold: 350, lowPointsAlert: false,
+  });
   assert.equal(typeof hb.json().serverTime, 'number');
   assert.equal((await s.h.app.inject({ method: 'POST', url: '/api/device/heartbeat' })).statusCode, 401);
 
@@ -455,7 +473,28 @@ test('心跳与背景：未绑定也可心跳；2 分钟内在线；总后台设
 
   await s.inject('PUT', '/api/admin/settings', s.admin, { platformName: '闪裳测试' });
   const cfg = await s.h.app.inject({ method: 'GET', url: '/api/device/config', headers: bearer(dev.token) });
-  assert.deepEqual(cfg.json(), { platformName: '闪裳测试', logoUrl: '', background: 'white', tryonMaxMinutes: 5, idleMinutes: 4 });
+  const cfgBody = cfg.json();
+  assert.match(cfgBody.contact.companyIntro, /AI接待终端/);
+  assert.match(cfgBody.contact.agencyText, /合作/);
+  assert.deepEqual(cfgBody, {
+    platformName: '闪裳测试',
+    logoUrl: '',
+    background: 'white',
+    tryonMaxMinutes: 5,
+    idleMinutes: 4,
+    voiceAgent: { enabled: false, maxAudioSeconds: 15, maxTextLength: 200, devTextInput: false },
+    maintenancePinConfigured: false,
+    sizing: { enabled: false, calibration: null },
+    locale: { defaultLocale: 'zh', defaultUnit: 'metric' },
+    contact: {
+      companyName: '',
+      phone: '',
+      address: '',
+      companyIntro: cfgBody.contact.companyIntro,
+      agencyText: cfgBody.contact.agencyText,
+      wechatQrUrl: '',
+    },
+  });
 });
 
 test('积分流水导出：管理员 200 + 附件头、写审计；商家 403', async (t) => {

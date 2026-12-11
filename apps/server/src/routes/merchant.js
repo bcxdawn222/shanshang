@@ -1,7 +1,8 @@
 import { getAccountView } from '../lib/accounts.js';
 import { requireAccount } from '../lib/guards.js';
-import { LEDGER_TYPES, getPointsConfig, merchantPoints, queryLedger, toPoints } from '../lib/points.js';
+import { LEDGER_TYPES, getPointsConfig, isSponsored, merchantPoints, pointsSponsoredError, queryLedger, toPoints } from '../lib/points.js';
 import { sendWorkbook, shanghaiDay, spreadsheetXml } from '../lib/stats.js';
+import { rechargeCatalog, merchantPlan } from '../payments/catalog.ts';
 
 // 与 adminPoints.js 的流水导出同口径；不导出 Xmax 相关字段
 const LEDGER_EXPORT_MAX = 10_000;
@@ -50,7 +51,7 @@ export default async function merchantRoutes(app, { ctx }) {
   // ---------- 积分（PT-01~06）：只看自己的，不返回 xmaxRatio、Xmax 积分 ----------
   const approved = { preValidation: requireAccount('merchant', { approved: true }) };
 
-  app.get('/merchant/points', approved, async (request) => merchantPoints(db, request.account.id));
+  app.get('/merchant/points', approved, async (request) => merchantPoints(db, request.account.id, now()));
 
   app.get(
     '/merchant/points/ledger',
@@ -65,13 +66,24 @@ export default async function merchantRoutes(app, { ctx }) {
             pageSize: { type: 'integer', minimum: 1, maximum: 100, default: 20 },
             // 可选：按流水类型筛选
             type: { type: 'string', enum: LEDGER_TYPES },
+            view: { type: 'string', enum: ['raw', 'sessions'], default: 'raw' },
           },
         },
       },
     },
     async (request) => {
-      const { page, pageSize, type = null } = request.query;
-      return queryLedger(db, { merchantId: request.account.id, type, page, pageSize });
+      const { page, pageSize, type = null, view } = request.query;
+      const id = request.account.id;
+      if (isSponsored(db, id)) {
+        // 被代付：只列自己服饰的试穿消耗；不下发余额、商家 id 和品牌名（流水记在代付方名下）
+        if (type !== null && type !== 'TRYON_CONSUME') return { items: [], total: 0 };
+        const ledger = queryLedger(db, { merchantId: null, garmentOwnerId: id, type: 'TRYON_CONSUME', page, pageSize, view });
+        return {
+          total: ledger.total,
+          items: ledger.items.map(({ balanceAfter: _b, merchantId: _m, brandName: _n, ...item }) => item),
+        };
+      }
+      return queryLedger(db, { merchantId: id, type, page, pageSize, view });
     },
   );
 
@@ -90,6 +102,35 @@ export default async function merchantRoutes(app, { ctx }) {
     },
     async (request, reply) => {
       const { type = null } = request.query;
+      if (isSponsored(db, request.account.id)) {
+        const own = type === null || type === 'TRYON_CONSUME'
+          ? db
+            .prepare(
+              `SELECT l.*, g.title AS garment_title
+                 FROM point_ledger l
+                 JOIN garment g ON g.id = l.garment_id
+                WHERE g.merchant_id = ? AND l.type = 'TRYON_CONSUME'
+                ORDER BY l.id DESC LIMIT ?`,
+            )
+            .all(request.account.id, LEDGER_EXPORT_MAX)
+          : [];
+        const xml = spreadsheetXml([
+          {
+            name: '试穿消耗',
+            header: ['ID', '时间（北京时间）', '类型', '消耗积分', '服饰 ID', '服饰', '时长（秒）'],
+            rows: own.map((r) => [
+              r.id,
+              shanghaiTime(r.created_at),
+              LEDGER_TYPE_TEXT[r.type] ?? r.type,
+              toPoints(-r.amount_milli),
+              r.garment_id ?? '',
+              r.garment_title ?? '',
+              r.duration_ms ? Math.round(r.duration_ms / 1000) : '',
+            ]),
+          },
+        ]);
+        return sendWorkbook(reply, xml, `试穿消耗_${shanghaiDay(now())}.xls`);
+      }
       const rows = db
         .prepare(
           `SELECT l.*, g.title AS garment_title
@@ -121,8 +162,10 @@ export default async function merchantRoutes(app, { ctx }) {
   );
 
   // 充值方式：联系方式 + 收款码，线下付款后由管理员手动加积分
-  app.get('/merchant/recharge', approved, async () => {
+  app.get('/merchant/recharge', approved, async (request) => {
+    if (isSponsored(db, request.account.id)) throw pointsSponsoredError();
     const { rechargeContact, rechargeQrUrl } = getPointsConfig(db);
-    return { contact: rechargeContact, qrUrl: rechargeQrUrl };
+    return { contact: rechargeContact, qrUrl: rechargeQrUrl,
+      ...rechargeCatalog(ctx, request.account.id), plan: merchantPlan(db, request.account.id) };
   });
 }

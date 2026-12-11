@@ -1,0 +1,29 @@
+开源防逆向全套加固与客户端 1.0.8 上线说明
+
+一、发布结果
+- 网页与服务端正式版本：20261127-101050-anti-reverse（上一版本：20261127-023452-device-switch）
+- Windows 客户端下载版本：MagicMirrorDual-Setup-1.0.8.exe（SHA256：f897498dc14ad9a21439dd74def0590d20355750539ad868bdb5f7e434cfabbd，大小：108,433,034 字节；原 1.0.7 历史直链已保留）
+- 发布时间：2026-11-27 10:11（America/New_York）；北京时间 2026-11-27 23:11
+- 保持不变：/etc/shanshang/server.env（CONSUMER_ONLINE_ENABLED=0、CONSUMER_CHARACTER_ENABLED=0、CONSUMER_TEST_DEVICE_IDS=6,14,15）、收费规则及全部历史数据（140 件服饰、15 台设备、6/14/15 号设备各 64 个角色）。
+
+二、本次上线内容
+1. Windows 客户端 1.0.8 深度防逆向加固
+   - 主进程 6 个模块通过 javascript-obfuscator + bytenode 编译为 Electron 37 V8 字节码（.jsc），app.asar 内仅留 1 行加载壳；3 个沙盒 preload 与内置 HTML 脚本强混淆。
+   - 启用 @electron/fuses 6 项熔断位与 Windows ELECTRONASAR 完整性校验，封禁 RunAsNode / --inspect / NODE_OPTIONS / 篡改 app.asar 启动。
+   - 打包态禁用 MAGICMIRROR_DEV_* / MAGICMIRROR_USER_DATA 与 --remote-debugging-port 等参数，购物 webview 同步拦截 F12/右键/DevTools。
+2. 设备端 /mc/ 与管理后台 /sl/admin/ 防逆向加固
+   - 生产关闭 sourcemap，仅对自研业务 chunk 启用 javascript-obfuscator（RC4 字符串池、十六进制标识、控制流平坦化、死代码与自防御），自动跳过 Xmax/Agora/TRTC/MediaPipe/Vue/Element Plus 第三方库。
+   - 接入开源 disable-devtool 拦截 F12/右键/调试器，排除 Size 与 Performance 误报检测器，保留后台复制能力，支持 ?sl_dbg= MD5 排障口令放行。
+3. 服务端安全响应头
+   - apps/server/src/app.js 统一补充 X-Content-Type-Options、X-Download-Options、X-Permitted-Cross-Domain-Policies、Referrer-Policy、X-Frame-Options 及接口 Cache-Control: no-store。
+
+三、验证与核对
+- 本地验证：服务端 206/206、设备身份 20/20、typecheck、Playwright 真实浏览器（设备端 1080x1920、后台 1440/390）与客户端 6 项熔断/防注入/防篡改/正常启动对抗实测全部通过。
+- 线上核验：副本预演、verify_device_release.py（30 设备 + 100 后台 + 107 公网资源 + ffmpeg 转码）、publish_kiosk_download.py（1.0.8 下载页与 206 断点续传校验）及 ntylxxgc.top / www.ntylxxgc.top 双域名 HTTPS 安全头校验全部通过。
+
+四、记录位置
+- 网页/服务端发布日志：D:\Desktop\赛博换装\shanshang\logs\deploy-20261127-101050-anti-reverse.log
+- 线上资源核验日志：D:\Desktop\赛博换装\shanshang\logs\device-release-check-20261127-101142.log
+- 客户端构建日志：D:\Desktop\赛博换装\shanshang\logs\kiosk-build-20261127-053324.log
+- 下载页发布日志：D:\Desktop\赛博换装\shanshang\logs\kiosk-download-publish-20261127-101156.log
+- 服务器备份：/opt/shanshang/backups/20261127-101050-anti-reverse、/var/backups/shanshang/downloads-20261127-101156

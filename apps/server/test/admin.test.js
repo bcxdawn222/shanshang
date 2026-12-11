@@ -199,7 +199,9 @@ test('cookieOf 辅助函数可用', async (t) => {
   t.after(() => h.close());
   const r = await h.app.inject({ method: 'GET', url: '/api/health' });
   assert.equal(cookieOf(r), null);
-  assert.equal(r.json().xmaxKeyConfigured, true);
+  assert.deepEqual(Object.keys(r.json()).sort(), ['now', 'ok']);
+  assert.equal(r.json().ok, true);
+  assert.ok(!('xmaxKeyConfigured' in r.json()), '公开健康接口不暴露上游品牌键名');
 });
 
 test('上传 Logo / 登录背景：写入设置、公开接口可读、非图片被拒（ACC-04、ACC-05）', async (t) => {

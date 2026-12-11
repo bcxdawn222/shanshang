@@ -6,24 +6,30 @@ import { HttpError } from './http.js';
  * 上传流程与官方 SDK 一致：GET /cos/sts 拿腾讯云 COS 临时凭证 → PUT 到 prefix 下 → 得到公网 URL。
  */
 
+function timeoutSignal(ctx, ms) {
+  const timer = AbortSignal.timeout(ms);
+  return ctx.closeSignal ? AbortSignal.any([timer, ctx.closeSignal]) : timer;
+}
+
 async function xmaxRequest(ctx, method, path, body) {
   const { apiKey, apiBase } = ctx.config.xmax;
-  if (!apiKey || !apiBase) throw new HttpError(503, 'XMAX_NOT_CONFIGURED', '服务端未配置 Xmax 密钥');
+  if (!apiKey || !apiBase) throw new HttpError(503, 'ENGINE_NOT_CONFIGURED', '服务端未配置实时渲染密钥');
   let res;
   let payload = null;
   try {
     res = await ctx.fetchImpl(`${apiBase}${path}`, {
       method,
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Api-Key': apiKey },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(10_000),
+      signal: timeoutSignal(ctx, 10_000),
     });
     payload = JSON.parse(await res.text());
   } catch {
-    throw new HttpError(502, 'XMAX_UPSTREAM_ERROR', '试穿服务暂时不可用');
+    throw new HttpError(502, 'ENGINE_UPSTREAM_ERROR', '试穿服务暂时不可用');
   }
   const data = payload?.data ?? null;
-  if (!res.ok || !data) throw new HttpError(502, 'XMAX_UPSTREAM_ERROR', '试穿服务暂时不可用');
+  if (!res.ok || !data) throw new HttpError(502, 'ENGINE_UPSTREAM_ERROR', '试穿服务暂时不可用');
   return data;
 }
 
@@ -34,12 +40,31 @@ export async function issueTemporaryKey(ctx) {
     expireSeconds: keyExpireSeconds,
     pointsLimit: keyPointsLimit,
   });
-  if (!data.temporaryApiKey) throw new HttpError(502, 'XMAX_UPSTREAM_ERROR', '试穿服务暂时不可用');
+  if (typeof data.temporaryApiKey !== 'string' || !data.temporaryApiKey)
+    throw new HttpError(502, 'ENGINE_UPSTREAM_ERROR', '试穿服务暂时不可用');
+  let expireTimestamp = data.expireTimestamp ?? null;
+  if (typeof expireTimestamp === 'string')
+    expireTimestamp = /^\d+(?:\.\d+)?$/.test(expireTimestamp) ? Number(expireTimestamp) : Date.parse(expireTimestamp);
+  if (expireTimestamp !== null && (typeof expireTimestamp !== 'number' || !Number.isFinite(expireTimestamp)))
+    throw new HttpError(502, 'ENGINE_UPSTREAM_ERROR', '试穿服务返回了无效的凭证到期时间');
   return {
     temporaryApiKey: data.temporaryApiKey,
-    expireTimestamp: data.expireTimestamp ?? null,
+    expireTimestamp,
     pointsLimit: data.pointsLimit ?? keyPointsLimit,
   };
+}
+
+/**
+ * 账户积分余额（总后台余额显示与低余额弹窗用）。
+ * GET /points/balance 不在官方 SDK 里，2026-12-10 实测可用，返回 { userId, currentBalance }。
+ */
+export async function getPointsBalance(ctx) {
+  const data = await xmaxRequest(ctx, 'GET', '/points/balance');
+  const raw = data.currentBalance;
+  const balance = typeof raw === 'string' && /^-?\d+(?:\.\d+)?$/.test(raw) ? Number(raw) : raw;
+  if (typeof balance !== 'number' || !Number.isFinite(balance))
+    throw new HttpError(502, 'ENGINE_UPSTREAM_ERROR', '试穿服务返回了无效的积分余额');
+  return { balance };
 }
 
 // 腾讯云 COS 要求的编码：在 encodeURIComponent 基础上再编码 !'()*
@@ -81,7 +106,7 @@ export async function uploadImage(ctx, buffer, contentType) {
   const sts = await xmaxRequest(ctx, 'GET', '/cos/sts');
   const cred = sts.credentials ?? {};
   if (!cred.accessKeyId || !cred.secretAccessKey || !sts.bucket || !sts.region || !sts.prefix) {
-    throw new HttpError(502, 'XMAX_UPSTREAM_ERROR', '试穿服务暂时不可用');
+    throw new HttpError(502, 'ENGINE_UPSTREAM_ERROR', '试穿服务暂时不可用');
   }
 
   const key = `${sts.prefix}${ctx.now()}_${randomBytes(6).toString('hex')}.${ext}`;
@@ -106,11 +131,12 @@ export async function uploadImage(ctx, buffer, contentType) {
         'x-cos-security-token': cred.sessionToken ?? '',
       },
       body: buffer,
-      signal: AbortSignal.timeout(30_000),
+      signal: timeoutSignal(ctx, 30_000),
     });
   } catch {
-    throw new HttpError(502, 'XMAX_UPLOAD_FAILED', '图片上传失败，请重试');
+    throw new HttpError(502, 'ENGINE_UPLOAD_FAILED', '图片上传失败，请重试');
   }
-  if (!res.ok) throw new HttpError(502, 'XMAX_UPLOAD_FAILED', '图片上传失败，请重试');
+  await res.body?.cancel?.().catch(() => {});
+  if (!res.ok) throw new HttpError(502, 'ENGINE_UPLOAD_FAILED', '图片上传失败，请重试');
   return `https://${host}${pathname}`;
 }

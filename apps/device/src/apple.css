@@ -1,0 +1,196 @@
+/* 设备首页与内页统一使用白色主题；旧黑色样式仅保留供历史页面参考。 */
+body.theme-black {
+  --bg: #101012;
+  --scene-bg: #101012;
+  --fg: #f5f5f7;
+  --fg-2: #dedee3;
+  --muted: #aaaab1;
+  --brand: linear-gradient(#f5f5f7, #f5f5f7);
+  --brand-strong: #0071e3;
+  --glass-bg: rgba(255, 255, 255, .06);
+  --glass-bg-press: rgba(255, 255, 255, .12);
+  --glass-bg-strong: rgba(36, 36, 39, .96);
+  --glass-lite-bg: #232326;
+  --glass-lite-press: #333336;
+  --glass-stroke: rgba(255, 255, 255, .13);
+  --glass-shadow: 0 12px 32px rgba(0, 0, 0, .18);
+  --glass-shadow-sm: 0 4px 14px rgba(0, 0, 0, .1);
+  --g-dark-bg: rgba(35, 35, 38, .86);
+  --g-dark-bg-strong: rgba(35, 35, 38, .96);
+  --g-dark-bg-hover: rgba(60, 60, 63, .92);
+  --wheel-hub-1: #5ac8fa;
+  --wheel-hub-2: #0a84ff;
+  --wheel-hub-3: #0071e3;
+}
+
+body.theme-white {
+  --bg: #ffffff;
+  --scene-bg: #ffffff;
+  color-scheme: light;
+  --fg: #1d1d1f;
+  --fg-2: #424245;
+  --muted: #626267;
+  --brand: linear-gradient(#1d1d1f, #1d1d1f);
+  --brand-strong: #0071e3;
+  --glass-bg: rgba(255, 255, 255, .8);
+  --glass-bg-press: #e8e8ed;
+  --glass-bg-strong: rgba(255, 255, 255, .97);
+  --glass-lite-bg: #ffffff;
+  --glass-lite-press: #e8e8ed;
+  --glass-stroke: rgba(0, 0, 0, .1);
+  --glass-shadow: 0 12px 32px rgba(0, 0, 0, .06);
+  --glass-shadow-sm: 0 4px 14px rgba(0, 0, 0, .04);
+  --g-light-bg: rgba(255, 255, 255, .82);
+  --g-light-bg-strong: rgba(255, 255, 255, .97);
+  --g-light-bg-hover: #e8e8ed;
+  --g-light-border: rgba(0, 0, 0, .08);
+  --wheel-hub-1: #5ac8fa;
+  --wheel-hub-2: #0a84ff;
+  --wheel-hub-3: #0071e3;
+}
+
+body {
+  --fs-body: 24px;
+  --fs-big: 32px;
+  --fs-small: 18px;
+  --fs-hero: 40px;
+  --radius-card: 8px;
+  --radius-panel: 20px;
+}
+
+body .ambient { display: none; }
+body * { letter-spacing: 0; }
+
+#app {
+  padding: 24px 32px;
+  gap: 24px;
+  background: var(--bg);
+}
+
+.view { background: var(--bg); }
+.brand { font-size: 36px; font-weight: 600; }
+.brand span { background: none; color: var(--fg); }
+.page { gap: 24px; height: 100%; min-height: 0; overflow: hidden; }
+.page > .glass-navbar { flex-shrink: 0; }
+.page > .page-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior-y: contain;
+}
+.glass-navbar { border-radius: 20px; }
+.page-title h2 { line-height: 1.3; overflow-wrap: anywhere; }
+.page-title p { white-space: normal; line-height: 1.5; }
+.pick-icon { font-size: 44px; }
+.pick-sub { font-size: 18px; }
+.garment-grid { gap: 16px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.garment-card { background: #fff; color: #1d1d1f; border: 1px solid #dedee3; box-shadow: none; }
+.garment-card:active { background: #f5f5f7; }
+.garment-img { height: 250px; aspect-ratio: auto; object-fit: contain; padding: 14px 20px 0; background: #fff; }
+.garment-card .garment-title {
+  font-size: 20px; width: 100%; height: 66px; padding: 8px 14px;
+  line-height: 1.25; max-width: 100%; white-space: normal; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.garment-card .garment-count { margin: 0; padding: 0 14px 10px; font-size: 16px; color: #626267; }
+.garment-discount { font-size: 16px; }
+.fortune-zodiac, .wheel-result-title { font-size: 40px; font-weight: 600; }
+.fortune-card { box-shadow: none; border: 1px solid var(--glass-stroke); }
+.fortune-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 560px);
+  margin: 0 auto 24px;
+  padding: 4px;
+  box-sizing: border-box;
+  background: var(--glass-lite-bg);
+  border: 1px solid var(--glass-stroke);
+  border-radius: 8px;
+  gap: 4px;
+}
+.fortune-mode {
+  padding: 12px;
+  min-width: 0;
+  min-height: 52px;
+  border: 0;
+  border-radius: 6px;
+  font-size: var(--fs-small);
+  background: transparent;
+  box-shadow: none;
+  color: var(--muted);
+}
+.fortune-mode[aria-selected="true"] { background: var(--accent-solid); color: #fff; }
+.fortune-mode:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: 2px; }
+.element-colors { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px; }
+.element-color { display: inline-flex; align-items: center; gap: 10px; font-size: var(--fs-body); }
+.outfit-types {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 24px;
+  border: 1px solid var(--glass-stroke);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.outfit-type { min-width: 0; padding: 12px; border: 0; border-radius: 6px; box-shadow: none; background: transparent; }
+.outfit-type[aria-selected="true"] { background: var(--accent-solid); color: #fff; }
+.outfit-type:focus-visible, .tryon-thumb:focus-visible { outline: 2px solid var(--accent-solid); outline-offset: -2px; }
+
+@media (min-width: 768px) and (orientation: portrait) {
+  body { --fs-body: 30px; --fs-big: 40px; --fs-small: 24px; --fs-hero: 48px; }
+  #app { padding: 40px 48px; gap: 32px; }
+  .brand { font-size: 44px; }
+}
+
+@media (min-width: 768px) and (max-height: 1100px) {
+  .tryon { --sidebar-width: 192px; }
+  .tryon-thumb { height: 210px; }
+  .tryon-thumb span { font-size: 16px; }
+  .tryon-badge { padding: 10px; }
+  .badge-title { font-size: 16px; }
+  .badge-location { font-size: 20px; }
+  .badge-qr { font-size: 18px; }
+}
+
+@media (max-width: 767px) {
+  body { --fs-body: 18px; --fs-big: 24px; --fs-small: 16px; --fs-hero: 32px; }
+  #app { padding: 20px 16px; gap: 20px; }
+  .brand { font-size: 28px; }
+  .glass-navbar { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .glass-navbar-center { grid-column: 1 / -1; grid-row: 2; }
+  .glass-navbar-side .btn { min-height: 48px; padding: 10px 12px; font-size: 16px; }
+  .garment-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .garment-card .garment-title { height: 58px; font-size: 16px; padding: 8px 10px; }
+  .garment-img { height: 170px; padding: 12px 14px 0; }
+  .pick-icon { font-size: 32px; }
+  .pick-sub { font-size: 14px; }
+  .pick-grid { gap: 8px; }
+  .pick { padding: 8px 4px; }
+  .pick-label { font-size: 20px; }
+  .fortune-zodiac, .wheel-result-title { font-size: 32px; }
+  .fortune-lucky { flex-wrap: wrap; justify-content: center; }
+  .tryon { --sidebar-width: 112px; --tryon-gap: 12px; }
+  .tryon-sidebar { gap: 12px; }
+  .tryon-badge { padding: 8px; max-height: 35%; }
+  .badge-title { font-size: 12px; }
+  .badge-location, .badge-discount { font-size: 14px; }
+  .badge-qr { min-height: 44px; padding: 8px 2px; margin-top: 4px; border-radius: 8px; font-size: 14px; }
+  .tryon-bar { padding: 6px; border-radius: 12px; }
+  .tryon-rail { gap: 10px; }
+  .tryon-thumb { height: 148px; border-width: 2px; }
+  .tryon-thumb span { margin: 4px; font-size: 12px; }
+  .tryon-status { padding-left: 12px; gap: 24px; }
+  .tryon-status-text { font-size: 18px; line-height: 1.5; overflow-wrap: anywhere; }
+  .tryon-status-actions { gap: 12px; }
+  .tryon-status-actions .btn { width: 100%; min-height: 48px; padding: 8px; font-size: 16px; }
+  .tryon-controls { gap: 8px; }
+  .tryon-time { font-size: 12px; flex-wrap: wrap; justify-content: center; gap: 2px; }
+  .tryon-remaining { font-size: 24px; }
+  .tryon-controls .btn { min-height: 44px; padding: 8px 4px; font-size: 14px; }
+  .outfit-type { min-height: 48px; padding: 8px; }
+}

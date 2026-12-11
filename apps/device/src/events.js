@@ -12,7 +12,7 @@ const SEQ_KEY = 'shanshang.events.seq.v1';
 const MAX_BATCH = 50;
 const MAX_QUEUE = 2000; // 长时间断网时只保留最近的，防止撑爆 localStorage
 const MAX_DURATION_MS = 24 * 3600_000;
-const FIELDS = ['merchantId', 'garmentId', 'garmentIds', 'snapshotId', 'durationMs', 'questionKey'];
+const FIELDS = ['merchantId', 'garmentId', 'garmentIds', 'snapshotId', 'durationMs', 'questionKey', 'sourceKey', 'viewKey'];
 
 function readJson(key, fallback) {
   try {
@@ -31,12 +31,23 @@ function writeJson(key, value) {
   }
 }
 
+let memQueue = null;
+
 function readQueue() {
-  const v = readJson(QUEUE_KEY, []);
-  return Array.isArray(v) ? v : [];
+  const v = readJson(QUEUE_KEY, null);
+  if (Array.isArray(v)) {
+    if (memQueue && memQueue.length > v.length) return [...memQueue];
+    memQueue = v;
+    return [...v];
+  }
+  return memQueue ? [...memQueue] : [];
 }
 
-const writeQueue = (queue) => writeJson(QUEUE_KEY, queue.slice(-MAX_QUEUE));
+function writeQueue(queue) {
+  const bounded = queue.slice(-MAX_QUEUE);
+  memQueue = bounded;
+  writeJson(QUEUE_KEY, bounded);
+}
 const keyOf = (e) => `${e.sessionId}:${e.seq}`;
 
 function removeFromQueue(events) {
@@ -44,12 +55,27 @@ function removeFromQueue(events) {
   writeQueue(readQueue().filter((e) => !done.has(keyOf(e))));
 }
 
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('shanshang:device-identity-changed', () => {
+    memQueue = [];
+    seqMemo = null;
+    try {
+      localStorage.removeItem(QUEUE_KEY);
+      localStorage.removeItem(SEQ_KEY);
+    } catch {
+      // 忽略存储只读环境
+    }
+  });
+}
+
 // seq 计数器和 sessionId 一起持久化：同一 sessionId 内刷新后也不会重号；换 sessionId 从 0 开始
 let seqMemo = null;
 
 function nextSeq(sessionId) {
-  const stored = readJson(SEQ_KEY, null) ?? seqMemo;
-  const seq = stored?.sessionId === sessionId && Number.isInteger(stored.seq) ? stored.seq : 0;
+  const stored = readJson(SEQ_KEY, null);
+  const storedSeq = stored?.sessionId === sessionId && Number.isInteger(stored.seq) ? stored.seq : 0;
+  const memoSeq = seqMemo?.sessionId === sessionId && Number.isInteger(seqMemo.seq) ? seqMemo.seq : 0;
+  const seq = Math.max(storedSeq, memoSeq);
   seqMemo = { sessionId, seq: seq + 1 };
   writeJson(SEQ_KEY, seqMemo);
   return seq;
@@ -122,8 +148,8 @@ export function flushEvents({ keepalive = false } = {}) {
 }
 
 /**
- * 品牌停留计时：从点品牌开始，到离开该品牌之下的所有页面为止报一次 brand_dwell。
- * 页面切换时 router 先 cleanup 旧页再同步渲染新页，所以在微任务里判断是否还留在品牌之下。
+ * 品牌停留计时：由调用方进入品牌内容时开始，离开时记录一次 brand_dwell。
+ * 页面切换时 router 先 cleanup 旧页再同步渲染新页，所以在微任务里判断是否还留在品牌内容。
  */
 export function createBrandDwell(merchantId) {
   const startedAt = performance.now();

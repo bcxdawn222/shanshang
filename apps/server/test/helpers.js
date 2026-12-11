@@ -9,7 +9,7 @@ import { createLocalStorage } from '../src/lib/storage.js';
 export const ADMIN = { username: 'root', password: 'admin-pass-1234' };
 
 /** 内存库 + 假 Xmax + 可拨动时钟 */
-export async function makeApp({ env = {}, fetchImpl, uploadLimits } = {}) {
+export async function makeApp({ env = {}, fetchImpl, uploadLimits, logger } = {}) {
   const db = openDb(':memory:');
   let clock = Date.UTC(2026, 9, 30, 8, 0, 0);
   const now = () => clock;
@@ -18,6 +18,7 @@ export async function makeApp({ env = {}, fetchImpl, uploadLimits } = {}) {
     ADMIN_PASSWORD: ADMIN.password,
     XMAX_API_KEY: 'test-permanent-key',
     XMAX_API_BASE: 'https://xmax.example.test/open/api/v1',
+    TRYON_BILLING_MODE: 'hybrid',
     ...env,
   });
   const calls = [];
@@ -30,23 +31,35 @@ export async function makeApp({ env = {}, fetchImpl, uploadLimits } = {}) {
         { status: 200, headers: { 'content-type': 'application/json' } },
       );
     });
-  // 每个测试一个临时媒体目录，结束即删
+  // 每个测试一个临时媒体目录，结束或初始化失败即删
   const mediaDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shanshang-media-'));
   const storage = createLocalStorage(mediaDir);
-  const app = await buildApp({ config, db, storage, fetchImpl: fakeFetch, now, ...(uploadLimits ? { uploadLimits } : {}) });
+  let app;
+  try {
+    app = await buildApp({ config, db, storage, fetchImpl: fakeFetch, now, ...(uploadLimits ? { uploadLimits } : {}),
+      ...(logger ? { logger } : {}) });
+  } catch (error) {
+    try { db.close(); } catch { /* ignore */ }
+    fs.rmSync(mediaDir, { recursive: true, force: true });
+    throw error;
+  }
   return {
     app,
     db,
     calls,
     storage,
     mediaDir,
+    now,
     advance(ms) {
       clock += ms;
     },
     async close() {
-      await app.close();
-      db.close();
-      fs.rmSync(mediaDir, { recursive: true, force: true });
+      try {
+        await app.close();
+      } finally {
+        try { db.close(); } catch { /* ignore */ }
+        fs.rmSync(mediaDir, { recursive: true, force: true });
+      }
     },
   };
 }

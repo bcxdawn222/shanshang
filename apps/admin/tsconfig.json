@@ -1,0 +1,51 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "allowJs": true,
+    "checkJs": false,
+    "skipLibCheck": true,
+    "lib": [
+      "ES2023",
+      "DOM"
+    ]
+  },
+  "include": [
+    "src/components/devices/*.vue",
+    "src/consumerApi.ts",
+    "src/views/admin/ConsumerContent.vue",
+    "src/views/admin/CharacterAds.vue",
+    "src/views/admin/ConsumerOrders.vue",
+    "src/views/admin/SizeCharts.vue",
+    "src/views/admin/Security.vue",
+    "src/views/admin/security/*.ts",
+    "src/views/admin/security/*.vue",
+    "src/rechargeApi.ts",
+    "src/merchantApi.ts",
+    "src/merchandisingApi.ts",
+    "src/subscriptionApi.ts",
+    "src/components/subscriptions/*.vue",
+    "src/views/merchant/MerchantSettings.vue",
+    "src/views/merchant/MerchantProfile.vue",
+    "src/views/merchant/Home.vue",
+    "src/views/merchant/Garments.vue",
+    "src/views/merchant/Stats.vue",
+    "src/components/recharge/*.vue",
+    "src/components/garments/*.vue",
+    "src/components/coupons/*.vue",
+    "src/components/ads/*.vue",
+    "src/components/consumer/*.vue",
+    "src/api/*.ts",
+    "src/composables/useLowPointsJump.ts",
+    "src/composables/useOverseasGarments.ts",
+    "src/composables/usePaymentPoll.ts",
+    "src/components/points/*.vue",
+    "src/components/overseas/*.vue",
+    "src/views/merchant/Overseas*.vue",
+    "src/views/admin/OverseasSettings.vue"
+  ]
+}

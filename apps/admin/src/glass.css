@@ -1,7 +1,7 @@
 /*
  * 苹果毛玻璃（glassmorphism）主题：只覆盖样式，不涉及业务。
  * 1. 设计变量（--glass-*）+ Element Plus 变量覆盖（主色、字体、圆角、文字色）
- * 2. 页面底层柔和渐变光斑（品牌粉紫 #ff4fd8 → 蓝 #6c8cff，饱和度压低）
+ * 2. 页面底层柔和冷白光斑（系统蓝 + 青色点缀，接近 Apple 后台的克制观感）
  * 3. 卡片 / 对话框 / 弹出层 / 表格容器的玻璃质感
  * 4. 不支持 backdrop-filter 或用户要求降低透明度时，退回接近不透明的背景
  *
@@ -47,19 +47,18 @@
   --glass-table-hover: #eef5fd;
 
   /* 页面底色 + 光斑 */
-  --glass-page-color: #f4f5fb;
+  --glass-page-color: #f5f5f7;
   --glass-page-bg:
-    radial-gradient(ellipse at 8% 6%, rgba(255, 79, 216, 0.16) 0, rgba(255, 79, 216, 0) 42%),
-    radial-gradient(ellipse at 92% 10%, rgba(108, 140, 255, 0.2) 0, rgba(108, 140, 255, 0) 48%),
-    radial-gradient(ellipse at 75% 95%, rgba(154, 108, 255, 0.14) 0, rgba(154, 108, 255, 0) 50%),
-    radial-gradient(ellipse at 10% 90%, rgba(10, 132, 255, 0.1) 0, rgba(10, 132, 255, 0) 45%),
-    linear-gradient(160deg, #fbfbfe 0%, #f1f3fa 100%);
+    radial-gradient(ellipse at 12% 4%, rgba(10, 132, 255, 0.1) 0, rgba(10, 132, 255, 0) 40%),
+    radial-gradient(ellipse at 92% 12%, rgba(90, 200, 250, 0.11) 0, rgba(90, 200, 250, 0) 42%),
+    radial-gradient(ellipse at 78% 96%, rgba(0, 113, 227, 0.07) 0, rgba(0, 113, 227, 0) 44%),
+    linear-gradient(160deg, #fbfbfd 0%, #f1f3f7 100%);
   /* 登录页光斑更明显一些 */
   --glass-auth-bg:
-    radial-gradient(ellipse at 15% 20%, rgba(255, 79, 216, 0.32) 0, rgba(255, 79, 216, 0) 50%),
-    radial-gradient(ellipse at 85% 15%, rgba(108, 140, 255, 0.36) 0, rgba(108, 140, 255, 0) 52%),
-    radial-gradient(ellipse at 60% 90%, rgba(154, 108, 255, 0.26) 0, rgba(154, 108, 255, 0) 55%),
-    linear-gradient(150deg, #fdf7fd 0%, #eef1fc 100%);
+    radial-gradient(ellipse at 18% 18%, rgba(10, 132, 255, 0.2) 0, rgba(10, 132, 255, 0) 48%),
+    radial-gradient(ellipse at 84% 14%, rgba(90, 200, 250, 0.24) 0, rgba(90, 200, 250, 0) 50%),
+    radial-gradient(ellipse at 62% 90%, rgba(52, 199, 89, 0.08) 0, rgba(52, 199, 89, 0) 48%),
+    linear-gradient(150deg, #fbfdff 0%, #eef3f9 100%);
 
   /* Element Plus：苹果蓝主色（#0071e3 与白色对比度约 4.7:1，满足 AA） */
   --el-color-primary: #0071e3;
@@ -126,15 +125,15 @@ html.dark {
 
   --glass-page-color: #0d0e14;
   --glass-page-bg:
-    radial-gradient(ellipse at 8% 6%, rgba(255, 79, 216, 0.14) 0, rgba(255, 79, 216, 0) 42%),
-    radial-gradient(ellipse at 92% 10%, rgba(108, 140, 255, 0.18) 0, rgba(108, 140, 255, 0) 48%),
-    radial-gradient(ellipse at 75% 95%, rgba(154, 108, 255, 0.14) 0, rgba(154, 108, 255, 0) 50%),
-    linear-gradient(160deg, #111219 0%, #0b0c11 100%);
+    radial-gradient(ellipse at 10% 5%, rgba(10, 132, 255, 0.13) 0, rgba(10, 132, 255, 0) 42%),
+    radial-gradient(ellipse at 92% 12%, rgba(90, 200, 250, 0.09) 0, rgba(90, 200, 250, 0) 46%),
+    radial-gradient(ellipse at 76% 96%, rgba(0, 113, 227, 0.07) 0, rgba(0, 113, 227, 0) 48%),
+    linear-gradient(160deg, #111318 0%, #0a0b0f 100%);
   --glass-auth-bg:
-    radial-gradient(ellipse at 15% 20%, rgba(255, 79, 216, 0.28) 0, rgba(255, 79, 216, 0) 50%),
-    radial-gradient(ellipse at 85% 15%, rgba(108, 140, 255, 0.3) 0, rgba(108, 140, 255, 0) 52%),
-    radial-gradient(ellipse at 60% 90%, rgba(154, 108, 255, 0.22) 0, rgba(154, 108, 255, 0) 55%),
-    linear-gradient(150deg, #15111f 0%, #0c0e16 100%);
+    radial-gradient(ellipse at 18% 18%, rgba(10, 132, 255, 0.2) 0, rgba(10, 132, 255, 0) 48%),
+    radial-gradient(ellipse at 84% 14%, rgba(90, 200, 250, 0.13) 0, rgba(90, 200, 250, 0) 52%),
+    radial-gradient(ellipse at 62% 90%, rgba(0, 113, 227, 0.1) 0, rgba(0, 113, 227, 0) 50%),
+    linear-gradient(150deg, #121821 0%, #0a0c11 100%);
 
   /* 苹果深色系统蓝 */
   --el-color-primary: #0a84ff;
@@ -223,6 +222,7 @@ html.dark .el-card {
   --el-dialog-bg-color: var(--glass-bg-strong);
   --el-dialog-border-radius: 20px;
   --el-dialog-padding-primary: 24px;
+  max-width: calc(100vw - 24px);
   border: 1px solid var(--glass-edge);
   box-shadow: var(--glass-shadow-pop);
   -webkit-backdrop-filter: var(--glass-blur-strong);
@@ -524,4 +524,42 @@ html.dark .el-skeleton {
 [role="button"]:focus-visible {
   outline: 2px solid var(--el-color-primary);
   outline-offset: 2px;
+}
+
+/*
+ * is-link 按钮默认只有文字大小。手机和触屏设备上把真实点击盒扩到 44px，
+ * 但保留无边框外观，避免顶栏和表格操作看起来变重。
+ */
+@media (max-width: 768px), (pointer: coarse) {
+  .el-button.is-link {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 8px;
+  }
+}
+
+/* 窄屏下日期范围选择器双面板纵向堆叠，避免右侧面板裁出视口 */
+@media (max-width: 768px) {
+  .el-picker__popper.el-popper {
+    max-width: calc(100vw - 16px);
+  }
+  .el-date-range-picker {
+    width: min(322px, calc(100vw - 24px)) !important;
+    max-width: calc(100vw - 24px);
+  }
+  .el-date-range-picker .el-picker-panel__body {
+    min-width: 0 !important;
+    display: flex;
+    flex-direction: column;
+    max-height: 75vh;
+    overflow-y: auto;
+  }
+  .el-date-range-picker .el-date-range-picker__content {
+    float: none !important;
+    width: 100% !important;
+  }
+  .el-date-range-picker .el-date-range-picker__content.is-left {
+    border-right: none !important;
+    border-bottom: 1px solid var(--el-datepicker-inner-border-color);
+  }
 }

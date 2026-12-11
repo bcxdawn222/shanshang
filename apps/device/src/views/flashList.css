@@ -1,0 +1,60 @@
+.flash-list {
+  position: fixed; z-index: 35; right: 0;
+  top: calc(8px + (100svh - 16px) * var(--flash-list-position, .5));
+  transform: translateY(calc(-100% * var(--flash-list-position, .5)));
+  display: flex; flex-direction: column;
+  width: 44px; max-width: calc(100vw - 16px); max-height: calc(100svh - 16px); padding: 0;
+  border: 1px solid #d8dce6; border-right: 0; border-radius: 8px 0 0 8px; background: #fff;
+  color: #242426; box-shadow: 0 6px 24px #17254c26;
+}
+.flash-list.is-expanded { width: 340px; padding: 12px; }
+.flash-list-head { display: flex; flex: none; align-items: center; gap: 4px; }
+body .flash-list-toggle {
+  flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+  min-width: 0; width: 44px; min-height: 164px; padding: 8px 2px; border: 0;
+  border-radius: 8px 0 0 8px; background: transparent; color: #273b91; font-size: 16px;
+  cursor: grab; user-select: none;
+}
+.flash-list-toggle:active { cursor: grabbing; }
+.flash-list-name { writing-mode: vertical-rl; text-orientation: upright; }
+.flash-list-count { flex: none; max-width: 100%; font-size: 12px; font-weight: 500; overflow-wrap: anywhere; }
+.flash-list-toggle svg { flex: none; width: 18px; height: 18px; }
+.flash-list.is-expanded .flash-list-toggle {
+  flex-direction: row; justify-content: space-between; width: auto; min-height: 54px; padding: 4px;
+}
+.flash-list.is-expanded .flash-list-name { writing-mode: horizontal-tb; text-orientation: mixed; }
+.flash-list.is-expanded .flash-list-count { font-size: 14px; }
+.flash-list.is-expanded .flash-list-toggle svg { transform: rotate(180deg); }
+body .flash-list-clear, body .flash-list-remove {
+  display: grid; place-items: center; flex: none; min-height: 40px; min-width: 40px;
+  width: 40px; height: 40px; padding: 8px; border: 0; border-radius: 6px;
+  background: #edf1fa; color: #273b91;
+}
+.flash-list-clear svg, .flash-list-remove svg { width: 20px; height: 20px; }
+.flash-list [hidden] { display: none; }
+.flash-list-body { display: flex; flex: 1; min-height: 0; flex-direction: column; gap: 12px; }
+body .flash-list-start {
+  flex: none; width: 100%; min-height: 44px; padding: 8px;
+  border-radius: 6px; background: #273b91; color: #fff; font-size: 16px;
+}
+.flash-list button:disabled { opacity: .45; cursor: default; }
+.flash-list button:focus-visible { outline: 2px solid #176ac7; outline-offset: 2px; }
+.flash-list-items {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px;
+  max-height: min(56svh, 640px); min-height: 0; overflow-y: auto;
+  overscroll-behavior: contain; touch-action: pan-y; align-content: start;
+}
+.flash-list-item { position: relative; min-width: 0; }
+body .flash-list-preview {
+  display: block; width: 100%; min-width: 0; padding: 0; border: 0; border-radius: 6px;
+  overflow: hidden; background: #f4f4f6;
+}
+.flash-list-preview img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: contain; }
+body .flash-list-remove { position: absolute; top: 2px; right: 2px; background: #273b91; color: #fff; }
+.flash-list-empty { grid-column: 1 / -1; margin: 0; padding: 20px 8px; text-align: center; font-size: 14px; color: #71717a; }
+@media (max-width: 767px) {
+  .flash-list.is-expanded { width: 288px; padding: 10px; }
+  .flash-list.is-expanded .flash-list-toggle { font-size: 15px; min-height: 48px; }
+  .flash-list.is-expanded .flash-list-count { font-size: 13px; }
+  .flash-list-items { max-height: 52svh; gap: 8px; }
+}

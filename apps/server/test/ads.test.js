@@ -317,7 +317,8 @@ test('热门榜：近 7 天试穿条数排序；置顶 / 取消 / 移出 / 恢�
   let items = await hot();
   assert.deepEqual(items.map((x) => [x.title, x.tryonCount]), [['C', 2], ['A', 1]]);
   assert.equal(items[0].brandName, '测试女装');
-  assert.ok('imagePath' in items[0] && 'xmaxUrl' in items[0]);
+  assert.ok('imagePath' in items[0] && 'renderRef' in items[0]);
+  assert.ok(!('xmaxUrl' in items[0]));
 
   const act = (id, action) => s.inject('POST', `/api/admin/hot/${id}`, s.admin, { action });
   assert.equal((await act(b, 'pin')).statusCode, 200);

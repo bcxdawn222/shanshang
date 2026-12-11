@@ -1,9 +1,10 @@
-import { Readable } from 'node:stream';
 import { adminHot, assetView, dramaView, playlistRows } from '../lib/ads.js';
+import { readMediaUpload } from '../lib/adUpload.js';
 import { writeAudit } from '../lib/audit.js';
 import { requireAccount } from '../lib/guards.js';
 import { HttpError } from '../lib/http.js';
-import { detectImage, detectVideo } from '../lib/images.js';
+import { detectImage } from '../lib/images.js';
+import adminAdLinks from './adminAdLinks.ts';
 
 // 图片停留秒数：只对图片生效；视频播完即切，存默认值，不参与校验
 export const DEFAULT_SECONDS = 8;
@@ -58,87 +59,13 @@ const hotBody = {
 
 const bad = (message) => new HttpError(400, 'BAD_REQUEST', message);
 
-/** 丢弃不需要的文件分段 */
-async function drain(stream) {
-  // eslint-disable-next-line no-unused-vars
-  for await (const _ of stream);
-}
-
-/**
- * 流式保存一个广告素材：先读文件头识别类型（不信任 Content-Type 和文件名），
- * 再边读边写存储，超过该类型上限立即中止并删掉半截文件。
- */
-async function saveAssetFile(part, storage, limits) {
-  const it = part.file[Symbol.asyncIterator]();
-  let head = Buffer.alloc(0);
-  let ended = false;
-  while (head.length < 12) {
-    const r = await it.next();
-    if (r.done) {
-      ended = true;
-      break;
-    }
-    head = Buffer.concat([head, r.value]);
-  }
-  if (!head.length) throw bad('请选择素材文件');
-  let type = null;
-  let media = detectImage(head);
-  if (media) type = 'image';
-  else if ((media = detectVideo(head))) type = 'video';
-  if (!type) {
-    await it.return?.();
-    throw new HttpError(400, 'UNSUPPORTED_MEDIA', '只支持 MP4、WebM 视频和 JPG、PNG、WebP 图片');
-  }
-  const max = limits[type];
-  const tooLarge = () =>
-    new HttpError(413, 'FILE_TOO_LARGE', type === 'video' ? '视频不能超过 200MB' : '图片不能超过 10MB');
-  let size = 0;
-  async function* body() {
-    try {
-      size += head.length;
-      if (size > max) throw tooLarge();
-      yield head;
-      while (!ended) {
-        const r = await it.next();
-        if (r.done) break;
-        size += r.value.length;
-        if (size > max) throw tooLarge();
-        yield r.value;
-      }
-      // busboy 到全局上限会截断文件并正常结束
-      if (part.file.truncated) throw tooLarge();
-    } finally {
-      // 中途出错时销毁上传流，不再继续接收
-      await it.return?.();
-    }
-  }
-  const key = await storage.putStream('ads', Readable.from(body()), media.ext);
-  return { key, type, size };
-}
-
 /** 读取素材上传表单：name 字段 + 名为 file 的文件（name 建议在文件前，放在后面也接受） */
 async function readAssetUpload(request, storage, limits) {
-  if (!request.isMultipart()) throw bad('请用表单上传');
-  let name = null;
-  let saved = null;
-  try {
-    // 全局 multipart 单文件上限是 10MB，这里按视频上限放宽，再按实际类型自行检查
-    for await (const part of request.parts({ limits: { fileSize: Math.max(limits.image, limits.video) } })) {
-      if (part.type !== 'file') {
-        if (part.fieldname === 'name' && typeof part.value === 'string') name = part.value;
-        continue;
-      }
-      if (part.fieldname !== 'file' || saved) {
-        await drain(part.file);
-        continue;
-      }
-      saved = await saveAssetFile(part, storage, limits);
-    }
-  } catch (error) {
-    if (saved) await storage.remove(saved.key).catch(() => {});
-    throw error;
-  }
-  return { name, saved };
+  const { fields, saved } = await readMediaUpload(request, storage, limits, {
+    emptyMessage: '请选择素材文件',
+    unsupportedMessage: '只支持 MP4、WebM 视频和 JPG、PNG、WebP 图片',
+  });
+  return { name: fields.name ?? null, saved };
 }
 
 /** 读取专题表单：文本字段 + 名为 poster 的图片（可选） */
@@ -162,6 +89,7 @@ async function readDramaUpload(request, maxImageBytes) {
 export default async function adminAdsRoutes(app, { ctx }) {
   const { db, now, storage, uploadLimits } = ctx;
   app.addHook('preValidation', requireAccount('admin'));
+  await app.register(adminAdLinks, { ctx });
 
   const audit = (request, action, targetType, targetId, detail) =>
     writeAudit(db, { actorId: request.account.id, action, targetType, targetId, detail, ip: request.ip, now: now() });
@@ -208,7 +136,7 @@ export default async function adminAdsRoutes(app, { ctx }) {
       db.prepare('DELETE FROM ad_asset WHERE id = ?').run(asset.id);
       audit(request, 'ad.delete', 'ad_asset', asset.id, { name: asset.name, type: asset.type });
     })();
-    await storage.remove(asset.storage_key).catch(() => {});
+    if (!asset.source_url) await storage.remove(asset.storage_key).catch(() => {});
     return { ok: true };
   });
 
@@ -372,33 +300,38 @@ export default async function adminAdsRoutes(app, { ctx }) {
   });
 
   app.patch('/admin/dramas/:id', { schema: { params: idParams } }, async (request) => {
-    const drama = loadDrama(request.params.id);
+    loadDrama(request.params.id);
     const { fields, poster } = await readDramaUpload(request, uploadLimits.image);
     const input = parseDramaFields(fields, true);
     const image = poster ? checkPoster(poster) : null;
     if (!image && !Object.keys(input).length) throw bad('没有要修改的内容');
     const key = image ? await storage.put('dramas', poster, image.ext) : null;
+    let oldPosterKey = null;
+    let updated;
     try {
-      db.transaction(() => {
+      updated = db.transaction(() => {
+        const current = loadDrama(request.params.id);
+        oldPosterKey = current.poster_key;
         db.prepare(
           'UPDATE drama SET title = ?, poster_key = ?, garment_ids = ?, sort = ?, enabled = ?, updated_at = ? WHERE id = ?',
         ).run(
-          input.title ?? drama.title,
-          key ?? drama.poster_key,
-          input.garmentIds ? JSON.stringify(input.garmentIds) : drama.garment_ids,
-          input.sort ?? drama.sort,
-          input.enabled === undefined ? drama.enabled : input.enabled ? 1 : 0,
+          input.title ?? current.title,
+          key ?? current.poster_key,
+          input.garmentIds ? JSON.stringify(input.garmentIds) : current.garment_ids,
+          input.sort ?? current.sort,
+          input.enabled === undefined ? current.enabled : input.enabled ? 1 : 0,
           now(),
-          drama.id,
+          current.id,
         );
-        audit(request, 'drama.update', 'drama', drama.id, { changed: [...Object.keys(input), ...(key ? ['poster'] : [])] });
+        audit(request, 'drama.update', 'drama', current.id, { changed: [...Object.keys(input), ...(key ? ['poster'] : [])] });
+        return loadDrama(current.id);
       })();
     } catch (error) {
       if (key) await storage.remove(key).catch(() => {});
       throw error;
     }
-    if (key) await storage.remove(drama.poster_key).catch(() => {});
-    return { item: dramaView(loadDrama(drama.id)) };
+    if (key && oldPosterKey && oldPosterKey !== key) await storage.remove(oldPosterKey).catch(() => {});
+    return { item: dramaView(updated) };
   });
 
   app.delete('/admin/dramas/:id', { schema: { params: idParams } }, async (request) => {

@@ -3,9 +3,10 @@ import { requireAccount } from '../lib/guards.js';
 import { HttpError } from '../lib/http.js';
 import { WindowLimiter } from '../lib/limiter.js';
 import { getSiteExtras } from '../lib/siteExtras.js';
-import { queryStats, resolveRange, sendWorkbook, statsWorkbook } from '../lib/stats.js';
+import { deviceUsageWorkbook, queryDeviceUsage, queryStats, resolveRange, sendWorkbook, statsWorkbook } from '../lib/stats.js';
 // 与 adminStats.js 互相引用；likeParam 只在请求时调用，循环导入无碍
 import { likeParam } from './adminStats.js';
+import { categoryReport, categoryWorkbook } from '../merchandising/analytics.ts';
 
 const day = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' };
 const rangeQuery = {
@@ -42,7 +43,7 @@ export const feedbackView = (r) => ({
 });
 
 /**
- * 商家：数据统计（STA-01、STA-03）、联系我们（SET-06）、留言反馈（SET-07）、打赏码（SET-08）。
+ * 商家：数据统计（STA-01、STA-03）、自己设备的使用人次、联系我们（SET-06）、留言反馈（SET-07）、打赏码（SET-08）。
  * 一律以登录态里的账号 id 为准，不接受前端传 merchantId。
  */
 export default async function merchantStatsRoutes(app, { ctx }) {
@@ -58,11 +59,31 @@ export default async function merchantStatsRoutes(app, { ctx }) {
   };
 
   app.get('/merchant/stats', { ...approved, schema: { querystring: rangeQuery } }, async (request) => stats(request));
+  app.get('/merchant/stats/categories', { ...approved, schema: { querystring: rangeQuery } }, async request => {
+    const { from, to } = resolveRange(request.query, now());
+    return categoryReport(db, request.account.id, from, to);
+  });
+  app.get('/merchant/stats/categories/export', { ...approved, schema: { querystring: rangeQuery } }, async (request, reply) => {
+    const { from, to } = resolveRange(request.query, now());
+    return sendWorkbook(reply, categoryWorkbook(categoryReport(db, request.account.id, from, to)), `分类统计_${from}_${to}.xls`);
+  });
 
   app.get('/merchant/stats/export', { ...approved, schema: { querystring: rangeQuery } }, async (request, reply) => {
     const result = stats(request);
     const { from, to } = result.range;
     return sendWorkbook(reply, statsWorkbook(result), `数据统计_${from}_${to}.xls`);
+  });
+
+  // 设备使用人次：只统计当前分配给自己的设备
+  const deviceUsage = (request) => {
+    const range = resolveRange(request.query, now());
+    return queryDeviceUsage(db, { from: range.from, to: range.to, merchantId: request.account.id });
+  };
+  app.get('/merchant/stats/devices', { ...approved, schema: { querystring: rangeQuery } }, async (request) => deviceUsage(request));
+  app.get('/merchant/stats/devices/export', { ...approved, schema: { querystring: rangeQuery } }, async (request, reply) => {
+    const result = deviceUsage(request);
+    const { from, to } = result.range;
+    return sendWorkbook(reply, deviceUsageWorkbook(result), `设备使用统计_${from}_${to}.xls`);
   });
 
   // 联系我们：待审核商家也能看（审核问题要找平台）

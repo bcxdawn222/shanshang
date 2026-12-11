@@ -1,0 +1,47 @@
+﻿# 分类Logo折叠与女装启动修复说明
+
+2026-11-17按用户要求重新发布版本20261117-042622-category-logo-republish，功能沿用20261117-041124-category-logo-camera。
+
+## 页面操作
+
+设备入口为https://ntylxxgc.top/mc/，刷新页面载入新版。
+
+左侧保持男装、女装、童装、套装、上装、下装的原位置。点击任一分类，右侧原品牌Logo区展开，再点同一分类收起。全部品牌继续使用同一展示方式。衣服图片保持原大小，点击当前分类折叠Logo时复用原图片节点。
+
+品牌卡片沿用已有商家资料，实际商家尚缺Logo素材，当前保留品牌名和缺失状态。
+
+## 女装相机处理
+
+服务器取得的实际错误为CAMERA_START_TIMEOUT、AbortError、camera_capture。
+
+1. 相机失败后，可直接点另一件衣服重新启动。
+2. 结束或退出时立即停止SDK复制轨道，继续等待RTC清理，原始预览按原生命周期管理。
+3. 遇到既有可恢复采集错误时，等待250毫秒后只重试一次默认规格。正常启动直接执行，离页后跳过后续申请。
+
+五尺寸代码回归、浏览器虚拟相机、角色录像播放、正式域名及发布资源检查通过。本机检查采用隔离生成接口。广告机女装实际出画面仍待刷新后重试确认。
+
+## 交付证据
+
+发布日志完整路径为D:\Desktop\赛博换装\shanshang\logs\deploy-device-20261117-041124-category-logo-camera.log。
+
+资源核验日志完整路径为D:\Desktop\赛博换装\shanshang\logs\device-release-check-20261117-041221.log。
+
+详细记录完整路径为D:\Desktop\赛博换装\shanshang\spec\changes\original-brand-category\verify.md。
+
+截图索引完整路径为D:\Desktop\赛博换装\shanshang\spec\changes\original-brand-category\screens.md。
+
+发布包完整路径为D:\Desktop\赛博换装\shanshang\deploy\out\device-20261117-041124-category-logo-camera.tar.gz。
+
+本说明TXT完整路径为D:\Desktop\赛博换装\shanshang\docs\05-项目状态\2026-11-17-分类Logo折叠与女装启动修复说明.txt。
+
+本轮临时测试脚本已清理，日志和截图保留。本地预览http://127.0.0.1:18320/preview继续开放。
+
+## 重新发布记录
+
+正式入口为https://ntylxxgc.top/mc/?v=20261117-042622。
+
+重新发布日志完整路径为D:\Desktop\赛博换装\shanshang\logs\deploy-device-20261117-042622-category-logo-republish.log。
+
+最新资源核验日志完整路径为D:\Desktop\赛博换装\shanshang\logs\device-release-check-20261117-042651.log。
+
+最新发布包完整路径为D:\Desktop\赛博换装\shanshang\deploy\out\device-20261117-042622-category-logo-republish.tar.gz。

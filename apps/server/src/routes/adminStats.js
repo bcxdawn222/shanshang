@@ -3,8 +3,11 @@ import { requireAccount } from '../lib/guards.js';
 import { HttpError } from '../lib/http.js';
 import { detectImage } from '../lib/images.js';
 import { getSiteExtras, updateSiteExtras } from '../lib/siteExtras.js';
-import { queryStats, resolveRange, sendWorkbook, statsWorkbook } from '../lib/stats.js';
+import { deviceUsageWorkbook, queryDeviceUsage, queryStats, resolveRange, sendWorkbook, statsWorkbook } from '../lib/stats.js';
+import { likeParam, readImage } from '../lib/routeHelpers.js';
 import { feedbackView } from './merchantStats.js';
+
+export { likeParam, readImage };
 
 const day = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' };
 const statsQuery = {
@@ -36,12 +39,6 @@ const feedbackQuery = {
   },
 };
 
-// LIKE 包含匹配的参数：转义 \ % _，配合 ESCAPE '\'；空关键字返回 null（不过滤）
-export const likeParam = (keyword) => {
-  const kw = (keyword ?? '').trim();
-  return kw ? `%${kw.replace(/[\\%_]/g, (c) => `\\${c}`)}%` : null;
-};
-
 const replyBody = {
   type: 'object',
   required: ['reply'],
@@ -49,15 +46,19 @@ const replyBody = {
   properties: { reply: { type: 'string', minLength: 1, maxLength: 500 } },
 };
 
-// 空串、站内媒体路径或 http(s) 地址（与收款码同口径）
-const qrUrl = { type: 'string', maxLength: 500, pattern: '^(|media/[A-Za-z0-9/._-]+|https?://\\S+)$' };
+const SITE_MEDIA_RE = /^media\/site\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]+)?$/;
+// 空串、单层站内站点媒体路径或 http(s) 地址（禁止 .. 与跨目录路径）
+const qrUrl = { type: 'string', maxLength: 500, pattern: '^(|media/site/[A-Za-z0-9_-]+(\\.[A-Za-z0-9]+)?|https?://\\S+)$' };
 const extrasBody = {
   type: 'object',
   additionalProperties: false,
   minProperties: 1,
   properties: {
+    companyName: { type: 'string', maxLength: 100 },
     contactPhone: { type: 'string', maxLength: 50 },
     contactAddress: { type: 'string', maxLength: 200 },
+    companyIntro: { type: 'string', maxLength: 1000 },
+    agencyText: { type: 'string', maxLength: 1000 },
     wechatQrUrl: qrUrl,
     tipQrUrl: qrUrl,
   },
@@ -71,20 +72,8 @@ const qrQuery = {
 };
 const QR_FIELD = { wechat: 'wechatQrUrl', tip: 'tipQrUrl' };
 
-/** 读取 multipart 里名为 image 的图片 */
-export async function readImage(request) {
-  if (!request.isMultipart()) throw new HttpError(400, 'BAD_REQUEST', '请用表单上传');
-  let file = null;
-  for await (const part of request.parts()) {
-    if (part.type !== 'file') continue;
-    const buf = await part.toBuffer();
-    if (part.fieldname === 'image' && !file) file = buf;
-  }
-  return file;
-}
-
 /**
- * 总后台：全局数据统计（STA-02、STA-03，可按商家、设备筛选）、留言回复（SET-07）、
+ * 总后台：全局数据统计（STA-02、STA-03，可按商家、设备筛选）、设备使用人次、留言回复（SET-07）、
  * 站点信息：联系方式、微信二维码、打赏码（SET-06、SET-08、ADM-08）。
  */
 export default async function adminStatsRoutes(app, { ctx }) {
@@ -108,6 +97,24 @@ export default async function adminStatsRoutes(app, { ctx }) {
     const { merchantId = null, deviceId = null } = request.query;
     audit(request, 'stats.export', 'stats', '', { from, to, merchantId, deviceId });
     return sendWorkbook(reply, statsWorkbook(result, { title: '全局数据统计' }), `全局数据统计_${from}_${to}.xls`);
+  });
+
+  // ---------- 设备使用人次：merchantId 按设备当前归属筛选 ----------
+
+  const deviceUsage = (request) => {
+    const range = resolveRange(request.query, now());
+    const { merchantId = null, deviceId = null } = request.query;
+    return queryDeviceUsage(db, { from: range.from, to: range.to, merchantId, deviceId });
+  };
+
+  app.get('/admin/stats/devices', { schema: { querystring: statsQuery } }, async (request) => deviceUsage(request));
+
+  app.get('/admin/stats/devices/export', { schema: { querystring: statsQuery } }, async (request, reply) => {
+    const result = deviceUsage(request);
+    const { from, to } = result.range;
+    const { merchantId = null, deviceId = null } = request.query;
+    audit(request, 'stats.devices.export', 'stats', '', { from, to, merchantId, deviceId });
+    return sendWorkbook(reply, deviceUsageWorkbook(result, { withMerchant: true }), `设备使用统计_${from}_${to}.xls`);
   });
 
   // ---------- 留言反馈 ----------
@@ -182,19 +189,23 @@ export default async function adminStatsRoutes(app, { ctx }) {
     if (!file?.length) throw new HttpError(400, 'BAD_REQUEST', '请选择二维码图片');
     const image = detectImage(file);
     if (!image) throw new HttpError(400, 'UNSUPPORTED_MEDIA', '只支持 JPG、PNG、WebP 图片');
-    const old = getSiteExtras(db)[field];
     const key = await storage.put('site', file, image.ext);
     const url = `media/${key}`;
+    let old = '';
     try {
-      db.transaction(() => {
+      old = db.transaction(() => {
+        const prev = getSiteExtras(db)[field];
         updateSiteExtras(db, { [field]: url }, now());
         audit(request, 'site.update', 'setting', '', { changed: [field] });
+        return prev;
       })();
     } catch (error) {
-      await storage.remove(key);
+      await storage.remove(key).catch(() => {});
       throw error;
     }
-    if (old.startsWith('media/site/')) await storage.remove(old.slice('media/'.length)).catch(() => {});
+    if (SITE_MEDIA_RE.test(old) && old !== url) {
+      await storage.remove(old.slice('media/'.length)).catch(() => {});
+    }
     return getSiteExtras(db);
   });
 }

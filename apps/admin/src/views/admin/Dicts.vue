@@ -63,15 +63,19 @@ const rows =computed(() => items.value.filter((d) => d.kind === kind.value));
 // 本地搜索；kind 与关键字同步到 URL
 const { keyword, filtered, emptyText } = useListQuery(rows, ['name'], { kind: { ref: kind, values: Object.keys(KINDS) } });
 
+let loadSeq = 0;
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
-    items.value = (await api('admin/dicts')).items;
+    const res = await api('admin/dicts');
+    if (seq !== loadSeq) return;
+    items.value = res.items;
     loadError.value = '';
   } catch (e) {
-    loadError.value = e.message || '加载失败';
+    if (seq === loadSeq) loadError.value = e.message || '加载失败';
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 

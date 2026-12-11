@@ -38,13 +38,25 @@ function normalizeOptions(raw) {
 }
 
 function normalizeLibrary(raw) {
-  const lib = { ...DEFAULT_FORTUNE_LIBRARY };
+  const lib = {
+    templates: { ...DEFAULT_FORTUNE_LIBRARY.templates },
+    slots: { ...DEFAULT_FORTUNE_LIBRARY.slots },
+    luckyColors: DEFAULT_FORTUNE_LIBRARY.luckyColors,
+  };
   if (!isObject(raw)) return lib;
   if (isObject(raw.templates)) {
-    const all = Object.values(raw.templates).flat();
-    if (all.length && all.every(isText)) lib.templates = raw.templates;
+    const entries = Object.entries(raw.templates);
+    const valid = entries.length && entries.every(([, v]) => Array.isArray(v) && v.every(isText))
+      && entries.some(([, v]) => v.length > 0);
+    if (valid) lib.templates = raw.templates;
   }
-  if (isObject(raw.slots)) lib.slots = { ...DEFAULT_FORTUNE_LIBRARY.slots, ...raw.slots };
+  if (isObject(raw.slots)) {
+    const mergedSlots = { ...DEFAULT_FORTUNE_LIBRARY.slots };
+    for (const [k, v] of Object.entries(raw.slots)) {
+      if (Array.isArray(v) && v.length && v.every(isText)) mergedSlots[k] = v;
+    }
+    lib.slots = mergedSlots;
+  }
   if (Array.isArray(raw.luckyColors) && raw.luckyColors.length && raw.luckyColors.every((c) => isObject(c) && isText(c.label) && isText(c.color))) {
     lib.luckyColors = raw.luckyColors;
   }

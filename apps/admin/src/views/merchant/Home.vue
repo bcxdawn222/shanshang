@@ -1,304 +1,205 @@
-<template>
-  <div v-if="account">
-    <el-result
-      v-if="account.status === 'pending'"
-      icon="info"
-      title="账号审核中"
-      sub-title="平台审核通过后即可上传服饰，请耐心等待或联系平台管理员。"
-    />
-    <el-result
-      v-else-if="account.status === 'rejected'"
-      icon="error"
-      title="注册未通过审核"
-      :sub-title="`原因：${m.reviewNote || '未填写'}。如有疑问请联系平台管理员。`"
-    />
-
-    <el-alert
-      v-if="points?.hidden"
-      type="error"
-      show-icon
-      :closable="false"
-      class="card"
-      :title="`余额低于 ${fmtPoints(points.hideThreshold)} 积分，服饰已暂停在设备展示，请充值`"
-    />
-
-    <!-- 待办提醒：只用已有接口数据，拿不到的条目不显示 -->
-    <el-card v-if="todos.length" shadow="never" class="card">
-      <template #header>待办提醒</template>
-      <div v-for="t in todos" :key="t.key" class="todo">
-        <el-tag :type="t.tag" size="small">{{ t.label }}</el-tag>
-        <span class="todo-text">{{ t.text }}</span>
-        <el-button type="primary" link @click="router.push(t.to)">{{ t.action }}</el-button>
-      </div>
-    </el-card>
-
-    <!-- 统计卡片：宽屏一行三块（余额为主指标，略宽），窄屏一块一行；积分加载中显示同形骨架 -->
-    <el-row v-if="account.status === 'approved' && (points || pointsLoading)" :gutter="16" class="stat-row">
-      <el-col :xs="24" :sm="10">
-        <el-card shadow="never" class="card stat-card primary">
-          <div class="stat-title">当前余额</div>
-          <el-skeleton v-if="!points" animated class="stat-skeleton">
-            <template #template>
-              <el-skeleton-item variant="text" style="width: 120px; height: 28px" />
-            </template>
-          </el-skeleton>
-          <div v-else class="stat-value" :class="{ negative: points.balance < 0 }">
-            {{ fmtPoints(points.balance) }} <span class="stat-unit">积分</span>
-          </div>
-        </el-card>
-      </el-col>
-      <el-col :xs="24" :sm="7">
-        <el-card shadow="never" class="card stat-card">
-          <div class="stat-title">累计试穿时长</div>
-          <el-skeleton v-if="!points" animated class="stat-skeleton">
-            <template #template>
-              <el-skeleton-item variant="text" style="width: 96px; height: 24px" />
-            </template>
-          </el-skeleton>
-          <div v-else class="stat-value">{{ fmtDuration(points.usageMs) }}</div>
-        </el-card>
-      </el-col>
-      <el-col :xs="24" :sm="7">
-        <el-card shadow="never" class="card stat-card">
-          <div class="stat-title">积分与充值</div>
-          <div class="stat-action">
-            <el-button type="primary" link @click="router.push('/merchant/points')">查看流水 / 去充值</el-button>
-          </div>
-        </el-card>
-      </el-col>
-    </el-row>
-
-    <!-- 账号信息 + 资料设置：宽屏左右并排，窄屏上下堆叠 -->
-    <el-row :gutter="16">
-      <el-col :xs="24" :lg="account.status === 'approved' ? 14 : 24">
-        <el-card shadow="never" class="card">
-          <template #header>账号信息</template>
-          <el-descriptions :column="narrow ? 1 : 2" border>
-            <el-descriptions-item label="用户名">{{ account.username }}</el-descriptions-item>
-            <el-descriptions-item label="状态">
-              <el-tag :type="STATUS_TAG[account.status]">{{ STATUS_TEXT[account.status] }}</el-tag>
-            </el-descriptions-item>
-            <el-descriptions-item label="品牌名称">
-              {{ m.brandName }}
-              <span class="muted">（如需修改请联系管理员）</span>
-            </el-descriptions-item>
-            <el-descriptions-item label="服饰格位">{{ m.slotQuota }} 格</el-descriptions-item>
-            <el-descriptions-item label="联系方式">{{ m.contact || '-' }}</el-descriptions-item>
-            <el-descriptions-item label="注册时间">{{ fmtTime(account.createdAt) }}</el-descriptions-item>
-          </el-descriptions>
-        </el-card>
-      </el-col>
-
-      <el-col v-if="account.status === 'approved'" :xs="24" :lg="10">
-        <el-card shadow="never" class="card">
-          <template #header>资料设置</template>
-          <el-form :model="form" label-width="80px" @submit.prevent="save">
-            <el-form-item label="昵称">
-              <el-input v-model.trim="form.nickname" maxlength="30" />
-            </el-form-item>
-            <el-form-item label="店铺位置">
-              <el-input v-model.trim="form.shopLocation" maxlength="60" placeholder="如：3F-A12 某某女装，试穿时显示在屏幕角落" />
-            </el-form-item>
-            <el-form-item class="form-actions">
-              <el-button type="primary" native-type="submit" :loading="saving">保存</el-button>
-            </el-form-item>
-          </el-form>
-        </el-card>
-      </el-col>
-    </el-row>
-  </div>
-
-  <!-- 首次加载：与最终布局同形的骨架（账号信息 + 资料设置） -->
-  <el-row v-else-if="!loadError" :gutter="16" aria-busy="true">
-    <el-col :xs="24" :lg="14">
-      <el-card shadow="never" class="card">
-        <el-skeleton animated :rows="4" />
-      </el-card>
-    </el-col>
-    <el-col :xs="24" :lg="10">
-      <el-card shadow="never" class="card">
-        <el-skeleton animated :rows="3" />
-      </el-card>
-    </el-col>
-  </el-row>
-  <el-empty v-else description="账号信息加载失败，请检查网络后重试" :image-size="72">
-    <el-button type="primary" @click="reload">重新加载</el-button>
-  </el-empty>
-</template>
-
-<script setup>
-import { ElMessage } from 'element-plus';
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
-import { api } from '../../api.js';
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue';
+import { Refresh } from '@element-plus/icons-vue';
 import { useRouter } from 'vue-router';
-import { STATUS_TAG, STATUS_TEXT, fmtDuration, fmtPoints, fmtTime, store } from '../../store.js';
+import { mediaUrl } from '../../api.js';
+import { getMerchantGarments, getMerchantPoints, getMerchantProfile, getMerchantReport,
+  type GarmentSummary, type MerchantPoints, type MerchantProfile, type MerchantReport } from '../../merchantApi';
+import { fmtDuration, fmtPoints, fmtTime } from '../../store.js';
+import LoadError from '../../components/LoadError.vue';
+import StatsChart from '../../components/StatsChart.vue';
+import SubscriptionSummary from '../../components/subscriptions/SubscriptionSummary.vue';
 
 const router = useRouter();
-const account = ref(null);
-const points = ref(null);
-// 自己的服饰列表（仅用于待办提醒）；拿不到为 null
-const garments = ref(null);
-const m = computed(() => account.value?.merchant ?? {});
-const form = reactive({ nickname: '', shopLocation: '' });
-const saving = ref(false);
+const account = ref<MerchantProfile>();
+const points = ref<MerchantPoints>();
+const garments = ref<GarmentSummary[]>();
+const report = ref<MerchantReport>();
+const loading = ref(false);
+const error = ref('');
+const pointsError = ref('');
+const garmentsError = ref('');
+const reportError = ref('');
+const statusLabels: Record<string, string> = { approved: '已通过', pending: '待审核', rejected: '已驳回', disabled: '已停用' };
+const metrics = [
+  { key: 'tryonCount', label: '服饰试穿次数', duration: false },
+  { key: 'tryonMs', label: '服饰试穿时长', duration: true },
+  { key: 'brandClicks', label: '品牌点击次数', duration: false },
+  { key: 'recommendCount', label: 'AI 推荐次数', duration: false },
+  { key: 'redeemCount', label: '核销件数', duration: false },
+] as const;
+const comparisons = computed(() => metrics.map(metric => {
+  const days = report.value?.daily ?? [];
+  const previous = days.at(-2)?.[metric.key] ?? 0;
+  const today = days.at(-1)?.[metric.key] ?? 0;
+  return { ...metric, previous, today, change: today - previous };
+}));
+const popular = computed(() => (report.value?.byGarment ?? []).filter(row => row.tryonCount > 0).slice(0, 3));
+const garmentMap = computed(() => new Map((garments.value ?? []).map(item => [item.id, item])));
+const rejected = computed(() => garments.value?.filter(item => item.status === 'rejected').length ?? 0);
+const reviewing = computed(() => garments.value?.filter(item => item.status === 'reviewing').length ?? 0);
+const displayCount = computed(() => garments.value?.filter(item => item.placement === 'display').length);
+const hasTodo = computed(() => points.value?.hidden || rejected.value || reviewing.value);
+const tryonDays = computed(() => report.value?.daily.map(row => ({ day: row.day, value: row.tryonCount })) ?? []);
+const redeemDays = computed(() => report.value?.daily.map(row => ({ day: row.day, value: row.redeemCount })) ?? []);
 
-function fill(a) {
-  account.value = a;
-  store.account = { ...store.account, ...a };
-  form.nickname = a.nickname;
-  form.shopLocation = a.merchant.shopLocation;
-}
+const summaryKey = ref(0);
+let loadSeq = 0;
 
-// 首次加载失败时显示空状态 + 重新加载；积分请求进行中时显示同形骨架
-const loadError = ref(false);
-const pointsLoading = ref(false);
-
-async function reload() {
-  loadError.value = false;
+async function reload(refreshSummary = false) {
+  const seq = ++loadSeq;
+  loading.value = true;
+  error.value = pointsError.value = garmentsError.value = reportError.value = '';
   try {
-    fill((await api('merchant/profile')).account);
-  } catch (e) {
-    ElMessage.error(e.message);
-    loadError.value = true;
-    return;
-  }
-  // 积分接口只对已审核商家开放；失败不打扰（服务端未就绪时也不影响概览）
-  if (account.value?.status === 'approved') {
-    pointsLoading.value = true;
-    try {
-      const [p, g] = await Promise.all([
-        api('merchant/points').catch(() => null),
-        api('merchant/garments').catch(() => null),
-      ]);
-      points.value = p;
-      garments.value = g?.items ?? null;
-    } finally {
-      pointsLoading.value = false;
-    }
-  }
+    const profile = await getMerchantProfile();
+    if (seq !== loadSeq) return;
+    account.value = profile;
+    if (refreshSummary && profile.status === 'approved') summaryKey.value += 1;
+    if (profile.status !== 'approved') return;
+    const to = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+    const from = new Date(Date.parse(to) - 6 * 86400_000).toISOString().slice(0, 10);
+    const [p, g, r] = await Promise.allSettled([getMerchantPoints(), getMerchantGarments(), getMerchantReport(from, to)]);
+    if (seq !== loadSeq) return;
+    if (p.status === 'fulfilled') points.value = p.value;
+    else { points.value = undefined; pointsError.value = p.reason instanceof Error ? p.reason.message : '积分加载失败'; }
+    if (g.status === 'fulfilled') garments.value = g.value;
+    else { garments.value = undefined; garmentsError.value = g.reason instanceof Error ? g.reason.message : '服饰加载失败'; }
+    if (r.status === 'fulfilled') report.value = r.value;
+    else { report.value = undefined; reportError.value = r.reason instanceof Error ? r.reason.message : '统计加载失败'; }
+  } catch (cause) { if (seq === loadSeq) error.value = cause instanceof Error ? cause.message : '账号加载失败'; }
+  finally { if (seq === loadSeq) loading.value = false; }
 }
-
-onMounted(reload);
-
-// 窄屏（< 768px）账号信息改单列，避免横向滚动
-const mq = window.matchMedia('(max-width: 767px)');
-const narrow = ref(mq.matches);
-const onMq = (e) => (narrow.value = e.matches);
-mq.addEventListener('change', onMq);
-onBeforeUnmount(() => mq.removeEventListener('change', onMq));
-
-// 待办：余额低于隐藏阈值（服饰已暂停展示）、有服饰被驳回；留言没有“未读”数据，不做该条
-const todos = computed(() => {
-  const list = [];
-  if (points.value?.hidden) {
-    list.push({
-      key: 'balance',
-      tag: 'danger',
-      label: '余额不足',
-      text: `余额低于 ${fmtPoints(points.value.hideThreshold)} 积分，服饰已暂停在设备展示`,
-      action: '去充值',
-      to: '/merchant/points',
-    });
-  }
-  const rejected = (garments.value ?? []).filter((x) => x.status === 'rejected').length;
-  if (rejected) {
-    list.push({
-      key: 'rejected',
-      tag: 'warning',
-      label: '服饰未通过',
-      text: `有 ${rejected} 件服饰未通过审核，请查看原因后处理`,
-      action: '去查看',
-      to: { path: '/merchant/garments', query: { status: 'rejected' } },
-    });
-  }
-  return list;
-});
-
-async function save() {
-  if (!form.nickname) {
-    ElMessage.warning('昵称不能为空');
-    return;
-  }
-  saving.value = true;
-  try {
-    fill((await api('merchant/profile', { method: 'PUT', body: { ...form } })).account);
-    ElMessage.success('已保存');
-  } catch (e) {
-    ElMessage.error(e.message);
-  } finally {
-    saving.value = false;
-  }
-}
+onMounted(() => void reload(false));
 </script>
 
+<template>
+  <div class="merchant-overview" v-loading="loading">
+    <div class="overview-toolbar">
+      <span class="muted">近 7 日经营数据 · 北京时间</span>
+      <el-button :icon="Refresh" :loading="loading" @click="reload(true)">刷新</el-button>
+    </div>
+    <LoadError v-if="error" :message="error" :loading="loading" @retry="reload(true)" />
+    <template v-else-if="account">
+      <el-result v-if="account.status !== 'approved'" :icon="account.status === 'pending' ? 'info' : 'warning'"
+        :title="`账号${statusLabels[account.status] || account.status}`"
+        :sub-title="account.merchant.reviewNote || '审核通过后即可管理服饰和查看经营数据。'" />
+      <SubscriptionSummary v-if="account.status === 'approved'" :key="summaryKey" />
+      <div class="overview-grid">
+        <section class="overview-panel">
+          <h2>账号信息</h2>
+          <dl class="account-facts">
+            <div><dt>品牌名称</dt><dd>{{ account.merchant.brandName }}</dd></div>
+            <div><dt>账号状态</dt><dd>{{ statusLabels[account.status] || account.status }}</dd></div>
+            <div><dt>服饰格位</dt><dd>{{ account.status !== 'approved' ? '—' : `${displayCount ?? '待加载'} / ${account.merchant.slotQuota === 0 ? '不限' : account.merchant.slotQuota}` }}</dd></div>
+            <div><dt>积分余额</dt><dd>{{ account.status !== 'approved' ? '—' : !points ? '待加载' : points.sponsored || points.balance === null ? '平台结算' : fmtPoints(points.balance) }}</dd></div>
+            <div><dt>试穿总时长</dt><dd>{{ account.status !== 'approved' ? '—' : points ? fmtDuration(points.usageMs) : '待加载' }}</dd></div>
+            <div><dt>店铺位置</dt><dd>{{ account.merchant.shopLocation || '未填写' }}</dd></div>
+          </dl>
+          <LoadError v-if="pointsError" :message="pointsError" @retry="reload(true)" />
+          <div v-if="account.status === 'approved'" class="panel-actions">
+            <el-button v-if="!points?.sponsored" link type="primary" class="panel-action" @click="router.push('/merchant/points')">积分充值</el-button>
+            <el-button link class="panel-action" @click="router.push('/merchant/profile')">修改资料</el-button>
+          </div>
+        </section>
+        <section class="overview-panel">
+          <h2>待办提醒</h2>
+          <LoadError v-if="garmentsError" :message="garmentsError" @retry="reload" />
+          <div v-if="points?.hidden" class="todo-row">
+            <div><strong>余额不足</strong><p>低于 {{ fmtPoints(points.hideThreshold) }} 积分，服饰已暂停展示</p></div>
+            <el-button link type="primary" class="todo-action" @click="router.push('/merchant/points')">充值</el-button>
+          </div>
+          <div v-if="rejected" class="todo-row">
+            <div><strong>服饰未通过</strong><p>{{ rejected }} 件服饰待处理</p></div>
+            <el-button link type="primary" class="todo-action" @click="router.push('/merchant/garments?status=rejected')">查看</el-button>
+          </div>
+          <div v-if="reviewing" class="todo-row">
+            <div><strong>服饰训练中</strong><p>{{ reviewing }} 件服饰等待训练完成</p></div>
+            <el-button link type="primary" class="todo-action" @click="router.push('/merchant/garments?status=reviewing')">查看</el-button>
+          </div>
+          <el-empty v-if="!loading && !hasTodo && !garmentsError && !pointsError && account.status === 'approved'"
+            description="暂无待办事项" :image-size="48" />
+          <p v-if="account.status !== 'approved'" class="muted">账号审核通过后显示待办事项</p>
+        </section>
+        <section class="overview-panel">
+          <h2>经营对比表</h2>
+          <LoadError v-if="reportError" :message="reportError" @retry="reload" />
+          <table v-else-if="report" class="comparison-table">
+            <thead><tr><th>数据指标</th><th>昨日</th><th>今日</th><th>变化</th></tr></thead>
+            <tbody><tr v-for="item in comparisons" :key="item.key">
+              <th>{{ item.label }}</th>
+              <td>{{ item.duration ? fmtDuration(item.previous) : item.previous }}</td>
+              <td>{{ item.duration ? fmtDuration(item.today) : item.today }}</td>
+              <td :class="{ increase: item.change > 0 }">{{ item.change > 0 ? '+' : item.change < 0 ? '−' : '' }}{{ item.duration ? fmtDuration(Math.abs(item.change)) : Math.abs(item.change) }}</td>
+            </tr></tbody>
+          </table>
+          <p v-else-if="!loading" class="muted">暂无统计数据</p>
+        </section>
+        <section class="overview-panel">
+          <h2>热门款数据表 <span>近 7 日前三</span></h2>
+          <p v-if="reportError" class="muted">统计暂不可用</p>
+          <ol v-else-if="popular.length" class="popular-list">
+            <li v-for="(item, index) in popular" :key="item.garmentId">
+              <span class="rank">{{ index + 1 }}</span>
+              <img v-if="garmentMap.get(item.garmentId)" :src="mediaUrl(garmentMap.get(item.garmentId)?.imagePath)"
+                :alt="item.garmentTitle" loading="lazy" />
+              <div class="popular-title"><strong :title="item.garmentTitle">{{ item.garmentTitle || `服饰 #${item.garmentId}` }}</strong>
+                <span>{{ item.tryonCount }} 次试穿 · {{ item.redeemCount }} 件核销</span></div>
+            </li>
+          </ol>
+          <el-empty v-else-if="!loading && report" description="暂无试穿记录" :image-size="48" />
+        </section>
+      </div>
+      <div v-if="report" class="overview-charts">
+        <section><h2>近 7 日每日试穿次数</h2><StatsChart :data="tryonDays" label="试穿次数" kind="bar" /></section>
+        <section><h2>近 7 日核销趋势</h2><StatsChart :data="redeemDays" label="核销件数" /></section>
+      </div>
+      <div class="overview-footer muted"><span>账号：{{ account.username }}</span><span>注册时间：{{ fmtTime(account.createdAt) }}</span></div>
+    </template>
+    <el-skeleton v-else-if="loading" :rows="8" animated />
+  </div>
+</template>
+
 <style scoped>
-.card {
-  margin-bottom: 16px;
-}
-/* 同一行指标卡等高 */
-.stat-row > .el-col {
-  display: flex;
-}
-.stat-card {
-  flex: 1;
-  min-width: 0;
-}
-.stat-title {
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
-  line-height: 20px;
-}
-.stat-value {
-  margin-top: 8px;
-  font-size: 24px;
-  font-weight: 600;
-  /* 文字行高（与链接按钮同高），不是控件高度，保持 32px */
-  line-height: 32px;
-  color: var(--el-text-color-primary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-/* 主指标（余额）：数字更大；负数用危险色（真实状态） */
-.stat-card.primary .stat-title {
-  color: var(--el-text-color-regular);
-  font-weight: 600;
-}
-.stat-card.primary .stat-value {
-  font-size: 32px;
-  line-height: 40px;
-}
-.stat-value.negative {
-  color: var(--el-color-danger);
-}
-.stat-skeleton {
-  display: flex;
-  align-items: center;
-  margin-top: 8px;
-  height: 32px;
-}
-.stat-card.primary .stat-skeleton {
-  height: 40px;
-}
-.stat-action {
-  margin-top: 8px;
-  line-height: 32px;
-}
-/* 最后一行（保存按钮）去掉底部间距，避免和卡片 24px 内边距叠加 */
-.form-actions {
-  margin-bottom: 0;
-}
-.todo {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  line-height: 32px;
-}
-.todo-text {
-  flex: 1;
-}
-.stat-unit {
-  font-size: 13px;
-  font-weight: 400;
+.overview-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.overview-grid { display: grid; grid-template-columns: 1fr 1fr 1.2fr 1.15fr; gap: 16px; }
+.overview-panel { min-width: 0; padding: 6px 20px 20px; border: 1px solid var(--glass-border);
+  border-radius: 20px; background: var(--glass-bg); box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+h2 { font-size: 16px; line-height: 24px; font-weight: 600; margin: 0; padding: 14px 0; }
+.overview-panel h2 { border-bottom: 1px solid var(--glass-hairline); margin-bottom: 12px; }
+h2 span { display: inline; font-size: 12px; color: var(--el-text-color-secondary); font-weight: 400; }
+.account-facts { margin: 0; font-size: 13px; }
+.account-facts > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 7px 0; }
+dt { color: var(--el-text-color-secondary); flex: none; }
+dd { margin: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.panel-actions { display: flex; flex-wrap: wrap; gap: 12px; border-top: 1px solid var(--el-border-color-lighter); margin-top: 8px; padding-top: 12px; }
+.panel-actions .el-button + .el-button { margin: 0; }
+.panel-actions .panel-action.el-button.is-link,
+.todo-row .todo-action.el-button.is-link { min-height: 44px; padding: 0 8px; }
+.todo-row { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 12px 0; border-bottom: 1px solid var(--glass-hairline); }
+.todo-row .todo-action { flex: 0 0 auto; white-space: nowrap; }
+.todo-row strong { font-weight: 500; }
+.todo-row p { margin: 6px 0 0; line-height: 1.6; color: var(--el-text-color-secondary); }
+.comparison-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.comparison-table th, .comparison-table td { padding: 10px 4px; border-bottom: 1px solid var(--el-border-color-lighter); text-align: right; font-variant-numeric: tabular-nums; }
+.comparison-table th { font-weight: 400; color: var(--el-text-color-secondary); }
+.comparison-table th:first-child { text-align: left; }
+.comparison-table td { white-space: nowrap; }
+.increase { color: var(--el-color-primary); }
+.popular-list { list-style: none; margin: 0; padding: 0; }
+.popular-list li { display: flex; align-items: center; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--el-border-color-lighter); }
+.rank { color: var(--el-text-color-secondary); font-size: 13px; flex: none; }
+.popular-list img { width: 36px; height: 46px; object-fit: contain; background: var(--el-fill-color-light); }
+.popular-title { min-width: 0; }
+.popular-title strong { display: block; font-size: 13px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.popular-title span { display: block; margin-top: 6px; color: var(--el-text-color-secondary); font-size: 12px; }
+.overview-charts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; padding: 24px 0; border-bottom: 1px solid var(--glass-edge); }
+.overview-charts section { min-width: 0; }
+.overview-footer { display: flex; flex-wrap: wrap; gap: 12px 24px; padding: 20px 0; }
+@media (max-width: 1350px) { .overview-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 600px) {
+  .overview-grid, .overview-charts { grid-template-columns: minmax(0, 1fr); }
+  .overview-panel { padding: 4px 16px 16px; }
+  .overview-toolbar .muted { font-size: 12px; }
 }
 </style>

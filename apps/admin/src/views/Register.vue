@@ -26,7 +26,7 @@
 <script setup>
 import { reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { api } from '../api.js';
+import { api, bumpSessionEpoch } from '../api.js';
 import AuthFrame from '../components/AuthFrame.vue';
 import { store } from '../store.js';
 
@@ -50,13 +50,16 @@ const rules = {
 };
 
 async function submit() {
-  if (!(await formRef.value.validate().catch(() => false))) return;
+  if (loading.value) return;
   loading.value = true;
   error.value = '';
   try {
+    if (!(await formRef.value.validate().catch(() => false))) return;
     const { confirm, ...body } = form;
     const { account } = await api('auth/merchant/register', { method: 'POST', body });
+    bumpSessionEpoch();
     store.account = account;
+    store.loaded = true;
     router.replace('/merchant');
   } catch (e) {
     error.value = e.message;

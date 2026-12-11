@@ -1,0 +1,19 @@
+.page-wheel > .glass-navbar { border-radius: 12px; background: #fff; box-shadow: 0 3px 14px #20233310; }
+.page-wheel .page-body { scrollbar-width: thin; padding: 4px 8px 32px; }
+.page-wheel .wheel-canvas { background: transparent; box-shadow: none; border-radius: 0; width: min(100%, 49svh, 1100px); height:auto; aspect-ratio: 1; }
+.page-wheel .wheel-stage { padding: 4px 0 12px; filter: drop-shadow(0 12px 8px #77603d26); }
+.page-wheel .wheel-spin { min-height: 80px; min-width: min(70%, 450px); margin: 8px auto 0; font-size: 28px; }
+.wheel-day { margin: 10px 0 22px; color: #707078; font-size: 18px; text-align: center; }
+.wheel-daily-title { margin: 24px 0 0; font-size: 28px; text-align: center; font-weight: 600; color: #1d1d1f; }
+.page-wheel .wheel-result { scroll-margin-top: 10px; gap: 16px; }
+.page-wheel .wheel-result-title { margin: 0; color: #1d1d1f; background: none; font-size: 28px; }
+.wheel-daily-text { margin: 0 auto; max-width: 760px; color: #51515a; font-size: 24px; line-height: 1.65; text-align: center; }
+.page-wheel .wheel-result-sub { font-size: 20px; }
+@media (max-width: 767px) {
+  .page-wheel .page-body { padding: 0 0 20px; }
+  .page-wheel .wheel-spin { min-height: 48px; font-size: 20px; }
+  .wheel-day { font-size: 14px; }
+  .wheel-daily-title, .page-wheel .wheel-result-title { font-size: 22px; }
+  .wheel-daily-text { font-size: 18px; }
+  .page-wheel .wheel-result-sub { font-size: 16px; }
+}

@@ -1,6 +1,7 @@
 <template>
   <div>
     <el-tabs v-model="tab" @tab-change="onTab">
+      <el-tab-pane label="充值与商业套餐" name="recharge" lazy><AdminRecharge /></el-tab-pane>
       <!-- 商家余额 -->
       <el-tab-pane label="商家余额" name="balances">
         <div class="page-head">
@@ -55,6 +56,7 @@
       <el-tab-pane label="积分流水" name="ledger">
         <div class="page-head">
           <div class="filters">
+            <el-radio-group v-model="filter.view" @change="searchLedger"><el-radio-button value="sessions">单次试穿</el-radio-button><el-radio-button value="raw">原始流水</el-radio-button></el-radio-group>
             <el-select v-model="filter.merchantId" placeholder="全部商家" clearable filterable style="width: 200px" @change="searchLedger">
               <el-option v-for="m in merchants" :key="m.merchantId" :label="`${m.brandName}（${m.username}）`" :value="m.merchantId" />
             </el-select>
@@ -68,40 +70,8 @@
           </div>
         </div>
         <LoadError v-if="lError" :message="lError" :loading="lLoading" @retry="loadLedger" />
-        <el-table v-else v-loading="lLoading" :data="ledger" border stripe empty-text="暂无流水">
-          <el-table-column label="时间" width="150" class-name="num">
-            <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
-          </el-table-column>
-          <el-table-column prop="brandName" label="商家" min-width="120" />
-          <el-table-column label="类型" width="110" align="center">
-            <template #default="{ row }">
-              <el-tag :type="LEDGER_TYPE_TAG[row.type]" size="small">{{ LEDGER_TYPE_TEXT[row.type] || row.type }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="变动" width="110" align="right" class-name="num">
-            <template #default="{ row }">
-              <span :class="row.amount < 0 ? 'danger' : 'success'">{{ fmtPoints(row.amount, true) }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="变动后余额" width="110" align="right" class-name="num">
-            <template #default="{ row }">{{ fmtPoints(row.balanceAfter) }}</template>
-          </el-table-column>
-          <el-table-column label="服饰 / 设备" min-width="160" show-overflow-tooltip>
-            <template #default="{ row }">
-              <template v-if="row.garmentId">
-                {{ row.garmentTitle || `服饰 #${row.garmentId}` }}
-                <span v-if="row.deviceId" class="muted">· 设备 #{{ row.deviceId }}</span>
-              </template>
-              <template v-else>-</template>
-            </template>
-          </el-table-column>
-          <el-table-column label="时长" width="90" align="center" class-name="num">
-            <template #default="{ row }">{{ row.durationMs ? fmtDuration(row.durationMs) : '-' }}</template>
-          </el-table-column>
-          <el-table-column label="备注" min-width="160" show-overflow-tooltip>
-            <template #default="{ row }">{{ row.note || '-' }}</template>
-          </el-table-column>
-        </el-table>
+        <ConsumptionSummary :summary="ledgerSummary" />
+        <ConsumptionTable v-if="!lError" :items="ledger" :loading="lLoading" admin />
         <el-pagination
           v-if="!lError"
           v-model:current-page="filter.page"
@@ -149,8 +119,8 @@
                 </el-form-item>
               </el-col>
               <el-col :xs="24" :lg="12">
-                <el-form-item label="Xmax 换算比例" prop="xmaxRatio">
-                  <el-input v-model.trim="cfg.xmaxRatio" maxlength="20" placeholder="平台积分 : Xmax 积分，如 1:10" style="width: 220px" />
+                <el-form-item label="算力换算比例" prop="computeRatio">
+                  <el-input v-model.trim="cfg.computeRatio" maxlength="20" placeholder="平台积分 : 算力单位，如 1:10" style="width: 220px" />
                   <span class="unit">仅总后台可见，商家不可见</span>
                 </el-form-item>
               </el-col>
@@ -191,10 +161,15 @@
           </template>
         </el-card>
       </el-tab-pane>
+
+      <!-- 算力账户余额与低余额弹窗阈值 -->
+      <el-tab-pane label="算力余额" name="compute" lazy><ComputeBalanceCard /></el-tab-pane>
     </el-tabs>
 
     <!-- 加/扣积分 -->
-    <el-dialog v-model="adjust.open" :title="adjust.form.type === 'add' ? '加积分' : '扣积分'" width="460px" @closed="adjustRef?.clearValidate()">
+    <el-dialog v-model="adjust.open" :title="adjust.form.type === 'add' ? '加积分' : '扣积分'" width="460px"
+      :close-on-click-modal="!adjust.saving" :close-on-press-escape="!adjust.saving" :show-close="!adjust.saving"
+      @closed="adjustRef?.clearValidate()">
       <p class="muted" style="margin-top: 0">
         商家：{{ adjust.row?.brandName }}（当前余额 {{ fmtPoints(adjust.row?.balance) }} 积分）
       </p>
@@ -214,7 +189,7 @@
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="adjust.open = false">取消</el-button>
+        <el-button :disabled="adjust.saving" @click="adjust.open = false">取消</el-button>
         <el-button :type="adjust.form.type === 'add' ? 'primary' : 'warning'" :loading="adjust.saving" @click="submitAdjust">确定</el-button>
       </template>
     </el-dialog>
@@ -222,7 +197,15 @@
     <!-- PT-06 积分对账：余额快照 vs 流水之和 -->
     <el-dialog v-model="recon.open" title="积分对账" width="680px">
       <el-alert
-        v-if="!recon.loading && reconBad === 0"
+        v-if="!recon.loading && recon.error"
+        type="error"
+        :closable="false"
+        show-icon
+        :title="`对账失败：${recon.error}`"
+        style="margin-bottom: 12px"
+      />
+      <el-alert
+        v-else-if="!recon.loading && recon.checked && reconBad === 0"
         type="success"
         :closable="false"
         show-icon
@@ -230,7 +213,7 @@
         style="margin-bottom: 12px"
       />
       <el-alert
-        v-else-if="!recon.loading"
+        v-else-if="!recon.loading && recon.checked"
         type="error"
         :closable="false"
         show-icon
@@ -270,9 +253,14 @@
 <script setup>
 import { Search } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { useRoute } from 'vue-router';
 import { api, apiDownload, mediaUrl } from '../../api.js';
+import ComputeBalanceCard from '../../components/points/ComputeBalanceCard.vue';
 import LoadError from '../../components/LoadError.vue';
+import ConsumptionSummary from '../../components/points/ConsumptionSummary.vue';
+import ConsumptionTable from '../../components/points/ConsumptionTable.vue';
+import AdminRecharge from '../../components/recharge/AdminRecharge.vue';
 import { useDirtyGuard } from '../../composables/useDirtyGuard.js';
 import { useListQuery } from '../../composables/useListQuery.js';
 import {
@@ -285,7 +273,11 @@ import {
   fmtTime,
 } from '../../store.js';
 
-const tab = ref('balances');
+const route = useRoute();
+const TABS = ['recharge', 'balances', 'ledger', 'config', 'compute'];
+const tab = ref(TABS.includes(route.query.tab) ? route.query.tab : 'balances');
+// 低余额弹窗点“查看余额”会带 ?tab=compute，已在本页时也要切过去
+watch(() => route.query.tab, (value) => { if (TABS.includes(value)) tab.value = value; });
 
 // ---- 商家余额 ----
 const merchants = ref([]);
@@ -295,30 +287,38 @@ const { keyword, filtered, emptyText } = useListQuery(merchants, ['brandName', '
 // 余额列表加载失败的原因；非空时表格位置显示 LoadError
 const mLoadError = ref('');
 
+let merchantsSeq = 0;
 async function loadMerchants() {
+  const seq = ++merchantsSeq;
   mLoading.value = true;
   try {
-    merchants.value = (await api('admin/points/merchants')).items;
+    const res = await api('admin/points/merchants');
+    if (seq !== merchantsSeq) return;
+    merchants.value = res.items;
     mLoadError.value = '';
   } catch (e) {
-    mLoadError.value = e.message || '加载失败';
+    if (seq === merchantsSeq) mLoadError.value = e.message || '加载失败';
   } finally {
-    mLoading.value = false;
+    if (seq === merchantsSeq) mLoading.value = false;
   }
 }
 
 // ---- 对账（PT-06）----
-const recon = reactive({ open: false, loading: false, items: [] });
+const recon = reactive({ open: false, loading: false, items: [], error: '', checked: false });
 const reconBad = computed(() => recon.items.filter((r) => r.diffMilli !== 0).length);
 const reconRowClass = ({ row }) => (row.diffMilli !== 0 ? 'recon-bad' : '');
 
 async function loadReconcile() {
+  if (recon.loading) return false;
   recon.loading = true;
+  recon.error = '';
   try {
     recon.items = (await api('admin/points/reconcile')).items;
+    recon.checked = true;
     return true;
   } catch (e) {
-    ElMessage.error(e.message);
+    recon.error = e.message || '对账失败';
+    ElMessage.error(recon.error);
     return false;
   } finally {
     recon.loading = false;
@@ -346,26 +346,33 @@ const adjustRules = {
 };
 
 function openAdjust(row, type) {
+  if (adjust.saving) return;
   Object.assign(adjust, { open: true, saving: false, row, form: { type, amount: 100, note: '' } });
 }
 
 async function submitAdjust() {
-  if (!(await adjustRef.value.validate().catch(() => false))) return;
+  if (adjust.saving) return;
   adjust.saving = true;
+  let adjusted = false;
   try {
+    if (!(await adjustRef.value.validate().catch(() => false))) return;
     const { type, amount, note } = adjust.form;
     const res = await api(`admin/merchants/${adjust.row.merchantId}/points`, {
       method: 'POST',
       body: { type, amount, note: note.trim() },
     });
+    adjusted = true;
+    ledgerStale = true;
     ElMessage.success(`已${type === 'add' ? '加' : '扣'}积分，当前余额 ${fmtPoints(res.balance)}`);
     adjust.open = false;
-    await loadMerchants();
-    if (tab.value === 'ledger') await loadLedger();
   } catch (e) {
     ElMessage.error(e.message);
   } finally {
     adjust.saving = false;
+  }
+  if (adjusted) {
+    await loadMerchants();
+    if (tab.value === 'ledger') await loadLedger();
   }
 }
 
@@ -375,19 +382,26 @@ const ledgerTotal = ref(0);
 const lLoading = ref(false);
 // 流水加载失败的原因；非空时表格位置显示 LoadError
 const lError = ref('');
-const filter = reactive({ merchantId: '', type: '', page: 1, pageSize: 20 });
+const filter = reactive({ merchantId: '', type: '', page: 1, pageSize: 20, view: 'sessions' });
+const ledgerSummary = ref(null);
 
+let ledgerSeq = 0;
+let ledgerStale = false;
 async function loadLedger() {
+  const seq = ++ledgerSeq;
   lLoading.value = true;
   try {
     const res = await api('admin/points/ledger', { query: { ...filter } });
+    if (seq !== ledgerSeq) return;
     ledger.value = res.items;
+    ledgerSummary.value = res.summary;
     ledgerTotal.value = res.total;
+    ledgerStale = false;
     lError.value = '';
   } catch (e) {
-    lError.value = e.message || '加载失败';
+    if (seq === ledgerSeq) lError.value = e.message || '加载失败';
   } finally {
-    lLoading.value = false;
+    if (seq === ledgerSeq) lLoading.value = false;
   }
 }
 
@@ -419,8 +433,8 @@ function viewLedger(row) {
 
 // ---- 配置 ----
 const cfgRef = ref();
-const config = ref({ pointsPerMinute: 1, hideThreshold: 5, xmaxRatio: '', rechargeContact: '', rechargeQrUrl: '', tryonMaxMinutes: 5, idleMinutes: 4 });
-const cfg = reactive({ pointsPerMinute: 1, hideThreshold: 5, xmaxRatio: '', rechargeContact: '', tryonMaxMinutes: 5, idleMinutes: 4 });
+const config = ref({ pointsPerMinute: 1, hideThreshold: 5, computeRatio: '', rechargeContact: '', rechargeQrUrl: '', tryonMaxMinutes: 5, idleMinutes: 4 });
+const cfg = reactive({ pointsPerMinute: 1, hideThreshold: 5, computeRatio: '', rechargeContact: '', tryonMaxMinutes: 5, idleMinutes: 4 });
 const cLoading = ref(false);
 // 配置加载失败的原因；非空时不渲染表单，改为显示 LoadError
 const cError = ref('');
@@ -441,19 +455,24 @@ function fillConfig(c) {
   markClean();
 }
 
+let configSeq = 0;
 async function loadConfig() {
+  const seq = ++configSeq;
   cLoading.value = true;
   try {
-    fillConfig(await api('admin/points/config'));
+    const res = await api('admin/points/config');
+    if (seq !== configSeq) return;
+    fillConfig(res);
     cError.value = '';
   } catch (e) {
-    cError.value = e.message || '加载失败';
+    if (seq === configSeq) cError.value = e.message || '加载失败';
   } finally {
-    cLoading.value = false;
+    if (seq === configSeq) cLoading.value = false;
   }
 }
 
 async function saveConfig() {
+  if (cSaving.value) return;
   if (!(await cfgRef.value.validate().catch(() => false))) return;
   cSaving.value = true;
   try {
@@ -470,6 +489,7 @@ const qrInput = ref();
 const qrUploading = ref(false);
 
 async function uploadQr(e) {
+  if (qrUploading.value) return;
   const file = e.target.files?.[0];
   e.target.value = '';
   if (!file) return;
@@ -479,7 +499,8 @@ async function uploadQr(e) {
   fd.append('image', file);
   qrUploading.value = true;
   try {
-    fillConfig(await api('admin/points/recharge-qr', { method: 'POST', body: fd }));
+    const res = await api('admin/points/recharge-qr', { method: 'POST', body: fd });
+    config.value = { ...config.value, rechargeQrUrl: res.rechargeQrUrl ?? config.value.rechargeQrUrl };
     ElMessage.success('收款码已更新');
   } catch (err) {
     ElMessage.error(err.message);
@@ -489,9 +510,9 @@ async function uploadQr(e) {
 }
 
 function onTab(name) {
-  if (name === 'ledger' && !ledger.value.length) loadLedger();
-  // 有未保存的修改时不重新拉取，免得切 tab 把改动覆盖掉
-  if (name === 'config' && !dirty.value) loadConfig();
+  if (name === 'ledger' && (!ledger.value.length || ledgerStale)) loadLedger();
+  // 有未保存的修改或正在加载时不重新拉取，免得切 tab 把改动覆盖掉
+  if (name === 'config' && !dirty.value && !cLoading.value) loadConfig();
 }
 
 onMounted(() => {

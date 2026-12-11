@@ -123,14 +123,29 @@ test('站点信息：管理员配置联系方式、二维码、打赏码；商�
   const m = await s.merchant('shop01', '测试女装');
   const pending = await s.merchant('shop02', '待审小店', { approveNow: false });
 
-  const empty = { contactPhone: '', contactAddress: '', wechatQrUrl: '', tipQrUrl: '' };
-  assert.deepEqual((await s.inject('GET', '/api/admin/site-extras', s.admin)).json(), empty);
+  const initial = (await s.inject('GET', '/api/admin/site-extras', s.admin)).json();
+  assert.equal(initial.companyName, '');
+  assert.equal(initial.contactPhone, '');
+  assert.equal(initial.contactAddress, '');
+  assert.equal(initial.wechatQrUrl, '');
+  assert.equal(initial.tipQrUrl, '');
+  assert.match(initial.companyIntro, /AI接待终端/);
+  assert.match(initial.agencyText, /合作/);
   assert.deepEqual((await s.inject('GET', '/api/merchant/contact', m.cookie)).json(), { phone: '', address: '', wechatQrUrl: '' });
 
   const put = (payload) => s.inject('PUT', '/api/admin/site-extras', s.admin, payload);
-  const saved = await put({ contactPhone: ' 400-000-0000 ', contactAddress: '某某商场 3F 运营部' });
+  const saved = await put({
+    companyName: '  闪裳智能科技  ',
+    contactPhone: ' 400-000-0000 ',
+    contactAddress: '某某商场 3F 运营部',
+    companyIntro: ' 专注 AI 交互终端定制 ',
+    agencyText: ' 全国诚招城市代理商 ',
+  });
   assert.equal(saved.statusCode, 200, saved.body);
+  assert.equal(saved.json().companyName, '闪裳智能科技');
   assert.equal(saved.json().contactPhone, '400-000-0000');
+  assert.equal(saved.json().companyIntro, '专注 AI 交互终端定制');
+  assert.equal(saved.json().agencyText, '全国诚招城市代理商');
   // 校验：空对象、多余字段、非法地址
   assert.equal((await put({})).statusCode, 400);
   assert.equal((await put({ foo: 'x' })).statusCode, 400);

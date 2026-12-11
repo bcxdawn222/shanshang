@@ -22,7 +22,7 @@
       </template>
       <!-- 状态筛选、关键字（留言 / 回复）都走服务端（全量搜索 + 分页） -->
       <div class="page-head">
-        <el-radio-group v-model="status" @change="onStatusChange">
+        <el-radio-group v-model="status">
           <el-radio-button value="">全部</el-radio-button>
           <el-radio-button value="pending">待处理</el-radio-button>
           <el-radio-button value="replied">已回复</el-radio-button>
@@ -72,7 +72,7 @@
 <script setup>
 import { Search } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { api } from '../../api.js';
 import LoadError from '../../components/LoadError.vue';
 import { useListQuery } from '../../composables/useListQuery.js';
@@ -96,13 +96,19 @@ const { keyword, emptyText } = useListQuery(items, ['content', 'reply'], {
 
 // 关键字防抖 300ms 后回到第 1 页重新请求
 let kwTimer = null;
+let suppressStatusWatch = false;
+watch(status, () => {
+  if (!suppressStatusWatch) onStatusChange();
+});
 watch(keyword, () => {
   clearTimeout(kwTimer);
   kwTimer = setTimeout(onStatusChange, 300);
 });
 onBeforeUnmount(() => clearTimeout(kwTimer));
 
+let loadSeq = 0;
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     const query = { page: page.value, pageSize };
@@ -110,23 +116,26 @@ async function load() {
     const kw = keyword.value.trim().slice(0, 50);
     if (kw) query.keyword = kw;
     const res = await api('merchant/feedback', { query });
+    if (seq !== loadSeq) return;
     items.value = res.items;
     total.value = res.total;
     loadError.value = '';
   } catch (e) {
-    loadError.value = e.message || '加载失败';
+    if (seq === loadSeq) loadError.value = e.message || '加载失败';
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
 // 切换状态或关键字：回到第一页
 function onStatusChange() {
+  clearTimeout(kwTimer);
   page.value = 1;
   load();
 }
 
 async function submit() {
+  if (saving.value) return;
   const text = content.value.trim();
   if (!text) return ElMessage.warning('请填写留言内容');
   saving.value = true;
@@ -134,6 +143,15 @@ async function submit() {
     await api('merchant/feedback', { method: 'POST', body: { content: text } });
     ElMessage.success('已提交，管理员回复后会显示在下方');
     content.value = '';
+    if (status.value === 'replied') {
+      suppressStatusWatch = true;
+      status.value = '';
+      try {
+        await nextTick();
+      } finally {
+        suppressStatusWatch = false;
+      }
+    }
     page.value = 1;
     await load();
   } catch (e) {

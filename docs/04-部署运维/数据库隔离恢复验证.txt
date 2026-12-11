@@ -1,0 +1,64 @@
+﻿# 数据库隔离恢复验证
+
+适用项目：`D:\Desktop\赛博换装\shanshang`。本入口用于验证服务器上已有的数据库压缩备份能否恢复到独立目录。要求本机能够使用 Python 和 SSH，且目标服务器已配置密钥登录、sqlite3、gzip 和 shanshang 服务用户。
+
+## 执行入口
+
+在项目目录 `D:\Desktop\赛博换装\shanshang` 打开终端，执行：
+
+```powershell
+python scripts\verify_backup.py --host root@47.116.6.0 --backup-file /var/backups/shanshang/shanshang-20261103-005512.db.gz
+```
+
+完整 Python 入口：`D:\Desktop\赛博换装\shanshang\scripts\verify_backup.py`。
+Shell 对应入口：`D:\Desktop\赛博换装\shanshang\scripts\verify_backup.sh`，接受相同参数。
+示例备份是 2026-11-03 已生成的文件；后续检查应传入实际存在的完整备份路径。
+
+## 检查内容
+
+1. 先验证 gzip 文件，再恢复到 `/var/lib/shanshang/backups/restore-drill.随机后缀/` 下新建的数据库。
+2. 以只读方式检查 SQLite 完整性、外键、商家余额与积分流水汇总、已支付订单与积分流水关联，记录商家、服饰和迁移数量。
+3. 核对生产服务是否为 active；生产数据库不被替换，业务服务不重启。
+4. 本地完整日志和 JSON 报告统一写入 `D:\Desktop\赛博换装\shanshang\logs\`，控制台输出此次文件的完整路径。任一步失败返回非零。
+
+恢复目录保留供复核，本入口不自动删除历史目录。重复执行会创建另一个目录，应按磁盘容量安排执行频率。
+
+## 2026-11-03 验证记录
+
+01:03:24（UTC+08:00）检查通过。源备份：`/var/backups/shanshang/shanshang-20261103-005512.db.gz`。
+服务器隔离目录：`/var/lib/shanshang/backups/restore-drill.Ku1AIZ`。
+日志：`D:\Desktop\赛博换装\shanshang\logs\backup-verify-20261103-010323-385515.log`。
+报告：`D:\Desktop\赛博换装\shanshang\logs\backup-verify-20261103-010323-385515.json`。
+
+SQLite 完整性为 ok、外键错误 0、余额与流水不一致 0；包含 1 个商家、18 件未删除服饰和 8 次迁移，服务 active。此次积分流水与已支付订单均为 0，因此该备份不能证明有真实付款记录时的恢复结果。
+
+## 本地非空模拟账务恢复
+
+2026-11-03 02:50通过本地模拟验证：构造已付款、已关闭和待付款各1笔订单，以及充值、45秒消费和人工扣除各1笔积分流水。通过SQLite backup API生成数据库，再压缩为gzip、解压到新文件，完整比对订单、流水和商家余额，核对完整性及外键。
+
+备份时余额57250毫积分；备份后源库又收到60000毫积分的模拟付款，源余额变为117250毫积分，恢复副本仍保持57250毫积分及原订单状态。恢复副本重放原已付款交易后，流水仍为3笔、余额不变。另一个测试验证原余额-10000毫积分时充值60000毫积分，最终余额50000毫积分，而订单关联入账额仍为60000毫积分。
+
+测试完整路径：`D:\Desktop\赛博换装\shanshang\apps\server\test\rechargeLifecycle.test.js`。通过维护入口 `D:\Desktop\赛博换装\shanshang\scripts\manage.py` 执行充值专项17项全部通过；日志：`D:\Desktop\赛博换装\shanshang\logs\test-20261103-025010.log`。完整后端124项通过，0失败、0跳过；日志：`D:\Desktop\赛博换装\shanshang\logs\test-20261103-025043.log`。
+
+本项只验证临时本地数据库、模拟微信通知及SQLite backup API，不执行线上Shell备份脚本，不接入真实支付，不验证摄像头或设备消费段生成。模拟消费直接写入既有账本，不能据此认为已发现的设备计费问题已修正。临时测试文件运行后已清理，证据保留在上述日志。
+
+## 当前发布脚本的合成账务演练
+
+2026-11-03 02:58在服务器全新目录构造3笔订单和3笔积分流水，实际调用当前发布版本的Shell备份脚本，再解压到另一个数据库文件。完整核对账号、商家、订单及流水记录、SQLite完整性、外键和余额，并验证恢复后重复处理已付款交易不会增加积分。源库在备份后另确认一笔合成付款，余额变为117250毫积分；恢复副本仍为57250毫积分，证明恢复内容不随源库后续付款变化。
+
+本轮入口：`D:\Desktop\赛博换装\shanshang\scripts\verify_accounting_backup.py`，对应Shell入口：`D:\Desktop\赛博换装\shanshang\scripts\verify_accounting_backup.sh`。在项目目录执行 `python scripts\verify_accounting_backup.py --host root@47.116.6.0`。脚本只导入当前发布的数据库与账本函数，不启动应用、不读取生产数据库或密钥，也不访问支付渠道。隔离目录不会自动清理，重复执行会增加磁盘占用。
+
+实际发布目录：`/opt/shanshang/releases/20261103-000356-demo-gameplay`。被调用备份脚本完整路径：`/opt/shanshang/releases/20261103-000356-demo-gameplay/scripts/backup-db.sh`，SHA-256：`5c804c29ff99b03fd7941b819512a633abfb6f654d94491ae9d58894baf2dabe`。本次覆盖该脚本在当前服务器上的实际执行分支，不表示其备用分支或其他环境均已验证。
+
+隔离目录：`/var/lib/shanshang/backups/accounting-drill.dQ76Ay`。合成归档：`/var/lib/shanshang/backups/accounting-drill.dQ76Ay/archives/shanshang-20261103-025844.db.gz`，9988字节。生产服务检查前后均为active；没有覆盖生产数据库、安装定时任务或重启服务。
+
+报告：`D:\Desktop\赛博换装\shanshang\logs\accounting-restore-20261103-025834-559516.json`。日志：`D:\Desktop\赛博换装\shanshang\logs\accounting-restore-20261103-025834-559516.log`。首次入口因PATH未包含runuser所在目录而在创建测试库之前失败，修正PATH后复查通过；失败日志：`D:\Desktop\赛博换装\shanshang\logs\accounting-restore-20261103-025805-127409.log`。
+
+本项使用的是人工合成账务，不是真实微信付款、真实设备消费或异机恢复，也未验证恢复后整个应用启动。此前本地模拟测试及空业务数据服务器备份的证据范围保持不变。
+
+## 验证边界
+
+本检查仅验证数据库文件恢复和有限的一致性条件，不代表整个系统灾难恢复完成。媒体文件、异机副本、HTTPS、真实支付、Xmax、摄像头和恢复后应用启动尚须分别验收。
+本检查也不创建定时备份任务。报告中 passed=true 仅表示所列检查全部通过。
+
+首次运行曾因 Windows 文本模式将 SSH 输入换为 CRLF 而失败，随后改为 UTF-8 字节输入，复查通过；失败日志保留在 `D:\Desktop\赛博换装\shanshang\logs\backup-verify-20261103-005829-467882.log`。

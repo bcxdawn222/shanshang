@@ -113,18 +113,21 @@ watch(keyword, () => {
 });
 onBeforeUnmount(() => clearTimeout(kwTimer));
 
+let loadSeq = 0;
 async function load() {
+  const seq = ++loadSeq;
   loading.value = true;
   try {
     const res = await api('admin/feedback', { query: { ...filter, keyword: keyword.value.trim().slice(0, 50) } });
+    if (seq !== loadSeq) return;
     items.value = res.items;
     total.value = res.total;
     pending.value = res.pending;
     loadError.value = '';
   } catch (e) {
-    loadError.value = e.message || '加载失败';
+    if (seq === loadSeq) loadError.value = e.message || '加载失败';
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
@@ -138,6 +141,7 @@ function openReply(row) {
 }
 
 async function submitReply() {
+  if (dlg.saving) return;
   const text = dlg.reply.trim();
   if (!text) return ElMessage.warning('请填写回复内容');
   dlg.saving = true;

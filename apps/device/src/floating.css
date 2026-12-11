@@ -1,0 +1,27 @@
+/* 按钮使用实色轮廓与向下投影，不用包含光边的图片材质。 */
+body :is(.btn,.pick,.wheel-spin):where(button:not(.demo-cover):not(.garment-card):not(.tryon-thumb):not(.drama-card):not(.btn-danger):not(.tryon-end):not(.sizing-action):not(.consumer-item):not(.badge-qr:disabled):not(.player-start)) {
+  color: #25262a;
+  background: #f5f5f7;
+  border: 0;
+  border-radius: 8px;
+  box-shadow: 0 7px 12px -5px #00000055, 0 2px 3px #00000012;
+  text-shadow: none;
+  backdrop-filter: none;
+  transition: box-shadow 120ms, opacity 120ms;
+}
+body :is(.btn,.pick,.wheel-spin):where(button:not(.demo-cover):not(.garment-card):not(.tryon-thumb):not(.drama-card):not(.btn-danger):not(.tryon-end):not(.sizing-action):not(.consumer-item):not(.badge-qr:disabled):not(.player-start)):active {
+  transform: none; filter: none;
+  box-shadow: inset 0 1px 3px #00000012, 0 2px 4px #00000018;
+}
+body .btn:disabled { opacity: .5; }
+body .btn.btn-danger, body .btn.tryon-end {
+  background: #b72b39; color: #fff; border: 0; box-shadow: 0 7px 12px -5px #00000055;
+}
+body .pick .pick-sub { color: #5c606a; }
+body .demo-cover .demo-picture, body .garment-card, body .drama-card {
+  box-shadow: 0 12px 18px -9px #00000055, 0 2px 5px #00000010;
+}
+body .outfit-type[aria-selected="false"] { color: #0754b5; background: #fff; text-shadow: none; }
+body .glass-navbar { backdrop-filter: none; }
+body button:focus-visible { outline: 3px solid #2381de; outline-offset: 3px; }
+body .btn.btn-primary { color: #fff; background: #0966cc; }

@@ -7,13 +7,14 @@
 #   VERSION
 #   server/   服务端代码 + package.json + package-lock.json（依赖在服务器上 npm ci 安装）
 #   admin/    后台静态站（base=/sl/admin/）
-#   device/   设备前台静态站（base=/sl/device/）
+#   device/   设备前台静态站（base=/mc/，接口=/sl/api/）
 #   scripts/  backup-db.sh（服务器上发布前备份用）
 #
 # 可选环境变量：
 #   VERSION      版本号，默认 <日期时间>-<git 短哈希>
 #   ADMIN_BASE   后台 base，默认 /sl/admin/（生产去掉前缀时设为 /admin/）
-#   DEVICE_BASE  设备前台 base，默认 /sl/device/
+#   DEVICE_BASE  设备前台 base，默认 /mc/
+#   DEVICE_API_BASE  设备接口，默认 /sl/api/
 #   ALLOW_DIRTY  设为 1 时允许工作区有未提交改动（默认拒绝，保证包与提交一致）
 set -euo pipefail
 
@@ -33,7 +34,7 @@ if [[ ! "$VERSION" =~ ^[A-Za-z0-9._-]+$ ]]; then
 fi
 
 export ADMIN_BASE="${ADMIN_BASE:-/sl/admin/}"
-export DEVICE_BASE="${DEVICE_BASE:-/sl/device/}"
+export DEVICE_BASE="${DEVICE_BASE:-/mc/}"
 # Windows Git Bash 会把以 / 开头的环境变量改写成 Windows 路径（/sl/admin/ → /Program Files/Git/sl/admin/），
 # 传给 node 后 vite base 错误、线上白屏。关闭这层转换；Linux 上这两个变量无影响
 export MSYS_NO_PATHCONV=1
@@ -66,13 +67,15 @@ done
 STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 PKG="$STAGE/shanshang-$VERSION"
-mkdir -p "$PKG/server" "$PKG/scripts"
+mkdir -p "$PKG/apps/server" "$PKG/packages/shared" "$PKG/scripts"
 
 echo "==> 组装 $VERSION"
 printf '%s\n' "$VERSION" > "$PKG/VERSION"
-# 服务端只带运行需要的文件：不带 node_modules、data/、.env、测试
-cp -R apps/server/src "$PKG/server/src"
-cp apps/server/package.json apps/server/package-lock.json "$PKG/server/"
+# 服务端只带运行需要的文件，并保留 apps/server 与 packages/shared 的相对目录层级（兼容 server 软链）
+cp -R apps/server/src "$PKG/apps/server/src"
+cp apps/server/package.json apps/server/package-lock.json "$PKG/apps/server/"
+cp -R packages/shared/src "$PKG/packages/shared/src"
+ln -s apps/server "$PKG/server"
 cp -R apps/admin/dist "$PKG/admin"
 cp -R apps/device/dist "$PKG/device"
 cp deploy/scripts/backup-db.sh "$PKG/scripts/"

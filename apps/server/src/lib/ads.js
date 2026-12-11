@@ -12,14 +12,15 @@ export const HOT_TOP_N = 20;
 export const assetUrl = (key) => `media/${key}`;
 
 export function assetView(a) {
-  return { id: a.id, type: a.type, name: a.name, url: assetUrl(a.storage_key), sizeBytes: a.size_bytes, createdAt: a.created_at };
+  return { id: a.id, type: a.type, name: a.name, url: a.source_url || assetUrl(a.storage_key),
+    sizeBytes: a.size_bytes, createdAt: a.created_at, ...(a.source_url ? { source: 'link' } : {}) };
 }
 
 /** 某个列表的条目；deviceId 为 null 是默认列表 */
 export function playlistRows(db, deviceId) {
   return db
     .prepare(
-      `SELECT p.asset_id, p.seconds, a.type, a.storage_key
+      `SELECT p.asset_id, p.seconds, a.type, a.storage_key, a.source_url
          FROM playlist_item p JOIN ad_asset a ON a.id = p.asset_id
         WHERE p.device_id IS ? ORDER BY p.position, p.id`,
     )
@@ -30,7 +31,7 @@ export function playlistRows(db, deviceId) {
 export function devicePlaylist(db, deviceId) {
   let rows = playlistRows(db, deviceId);
   if (!rows.length) rows = playlistRows(db, null);
-  const items = rows.map((r) => ({ assetId: r.asset_id, type: r.type, url: assetUrl(r.storage_key), seconds: r.seconds }));
+  const items = rows.map((r) => ({ assetId: r.asset_id, type: r.type, url: r.source_url || assetUrl(r.storage_key), seconds: r.seconds }));
   const version = sha256(JSON.stringify(items.map((i) => [i.assetId, i.seconds, i.url]))).slice(0, 16);
   return { version, items };
 }
@@ -69,8 +70,8 @@ export function hotRanking(db, nowMs) {
 }
 
 /** 设备热门榜：只含设备可见服饰；未置顶且 7 天内 0 次的不进榜；最多 20 条 */
-export function deviceHot(db, nowMs) {
-  const visible = new Map(deviceGarments(db, nowMs).map((g) => [g.id, g]));
+export function deviceHot(db, nowMs, merchantId = null) {
+  const visible = new Map(deviceGarments(db, nowMs, merchantId).map((g) => [g.id, g]));
   return hotRanking(db, nowMs)
     .filter((r) => !r.removed && visible.has(r.garmentId) && (r.pinned || r.tryonCount > 0))
     .slice(0, HOT_TOP_N)
@@ -108,8 +109,8 @@ export function dramaView(d) {
 }
 
 /** 设备短剧专题：只要启用的；garmentIds 只保留设备可见服饰，保持专题内顺序 */
-export function deviceDramas(db, nowMs) {
-  const visible = new Set(deviceGarments(db, nowMs).map((g) => g.id));
+export function deviceDramas(db, nowMs, merchantId = null) {
+  const visible = new Set(deviceGarments(db, nowMs, merchantId).map((g) => g.id));
   return db
     .prepare('SELECT * FROM drama WHERE enabled = 1 ORDER BY sort, id')
     .all()

@@ -1,4 +1,6 @@
+import { closeInvalidBoostOrders } from '../payments/boostInvalidation.ts';
 import { writeAudit } from '../lib/audit.js';
+import { deleteGarment } from '../lib/garmentDeletion.js';
 import { garmentView, loadDicts, promoteDue, retryXmaxUpload, slotUsage } from '../lib/garments.js';
 import { requireAccount } from '../lib/guards.js';
 import { HttpError, isUniqueViolation } from '../lib/http.js';
@@ -38,22 +40,24 @@ export default async function adminGarmentRoutes(app, { ctx }) {
           properties: {
             status: { type: 'string', enum: ['reviewing', 'ready', 'rejected', 'offline'] },
             merchantId: { type: 'integer', minimum: 1 },
+            advanceRequested: { type: 'boolean' },
           },
         },
       },
     },
     async (request) => {
       promoteDue(db, now());
-      const { status = null, merchantId = null } = request.query;
+      const { status = null, merchantId = null, advanceRequested = false } = request.query;
       const dicts = loadDicts(db);
       const rows = db
         .prepare(
           `SELECT g.*, m.brand_name FROM garment g JOIN merchant m ON m.account_id = g.merchant_id
             WHERE g.deleted_at IS NULL AND (? IS NULL OR g.status = ?) AND (? IS NULL OR g.merchant_id = ?)
-            ORDER BY g.created_at DESC, g.id DESC LIMIT 500`,
+              AND (? = 0 OR (g.status = 'reviewing' AND g.advance_review_requested_at IS NOT NULL))
+            ORDER BY g.advance_review_requested_at DESC, g.created_at DESC, g.id DESC LIMIT 500`,
         )
-        .all(status, status, merchantId, merchantId);
-      return { items: rows.map((g) => ({ ...garmentView(g, dicts), brandName: g.brand_name })) };
+        .all(status, status, merchantId, merchantId, Number(advanceRequested));
+      return { items: rows.map((g) => ({ ...garmentView(g, dicts, now(), db), brandName: g.brand_name })) };
     },
   );
 
@@ -62,11 +66,11 @@ export default async function adminGarmentRoutes(app, { ctx }) {
     if (!g) throw new HttpError(404, 'GARMENT_NOT_FOUND', '服饰不存在');
     return g;
   }
-  const view = (id) => garmentView(loadGarment(id), loadDicts(db));
+  const view = (id) => garmentView(loadGarment(id), loadDicts(db), now(), db);
 
   // 单条与批量共用的审核动作：校验状态、写库、写审计；不合规时抛 HttpError
   // 提前通过：立即上架。也用于恢复被驳回、被平台下架的服饰
-  async function approveOne(request, id, rawNote) {
+  async function approveOne(request, id, rawNote, { backgroundUpload = false } = {}) {
     const g = loadGarment(id);
     const allowed = g.status === 'reviewing' || g.status === 'rejected' || (g.status === 'offline' && g.offline_by === 'admin');
     if (!allowed) throw new HttpError(409, 'INVALID_STATUS', '当前状态不能通过');
@@ -75,11 +79,32 @@ export default async function adminGarmentRoutes(app, { ctx }) {
     db.transaction(() => {
       db.prepare(
         `UPDATE garment SET status = 'ready', available_at = MIN(available_at, ?), offline_by = NULL,
-                review_note = ?, reviewed_at = ?, updated_at = ? WHERE id = ?`,
-      ).run(t, note, t, t, g.id);
-      audit(request, 'garment.approve', 'garment', g.id, { from: g.status });
+                review_note = ?, reviewed_at = ?, confirmed_at = ?, advance_review_requested_at = NULL, updated_at = ? WHERE id = ?`,
+      ).run(t, note, t, t, t, g.id);
+      closeInvalidBoostOrders(db);
+      audit(request, 'garment.approve', 'garment', g.id,
+        { from: g.status, advanceRequestedAt: g.advance_review_requested_at });
     })();
+    if (backgroundUpload && !g.xmax_url && ctx.runBackground) {
+      return g;
+    }
     await retryXmaxUpload(ctx, g, request.log);
+    return g;
+  }
+
+  function scheduleXmaxRetries(garments, log) {
+    if (!garments.length || !ctx.runBackground) return;
+    ctx.runBackground(async () => {
+      const concurrency = 4;
+      let cursor = 0;
+      const worker = async () => {
+        while (cursor < garments.length && !ctx.closeSignal?.aborted && db.open) {
+          const g = garments[cursor++];
+          await retryXmaxUpload(ctx, g, log);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, garments.length) }, worker));
+    });
   }
 
   function rejectOne(request, id, rawNote) {
@@ -90,8 +115,9 @@ export default async function adminGarmentRoutes(app, { ctx }) {
     const t = now();
     db.transaction(() => {
       db.prepare(
-        "UPDATE garment SET status = 'rejected', offline_by = NULL, review_note = ?, reviewed_at = ?, updated_at = ? WHERE id = ?",
+        "UPDATE garment SET status = 'rejected', offline_by = NULL, review_note = ?, reviewed_at = ?, advance_review_requested_at = NULL, updated_at = ? WHERE id = ?",
       ).run(note, t, t, g.id);
+      closeInvalidBoostOrders(db);
       audit(request, 'garment.reject', 'garment', g.id, { from: g.status, note });
     })();
   }
@@ -100,7 +126,8 @@ export default async function adminGarmentRoutes(app, { ctx }) {
     const g = loadGarment(id);
     if (!['reviewing', 'ready'].includes(g.status)) throw new HttpError(409, 'INVALID_STATUS', '当前状态不能下架');
     db.transaction(() => {
-      db.prepare("UPDATE garment SET status = 'offline', offline_by = 'admin', updated_at = ? WHERE id = ?").run(now(), g.id);
+      db.prepare("UPDATE garment SET status = 'offline', offline_by = 'admin', advance_review_requested_at = NULL, updated_at = ? WHERE id = ?").run(now(), g.id);
+      closeInvalidBoostOrders(db);
       audit(request, 'garment.offline', 'garment', g.id, { from: g.status });
     })();
   }
@@ -109,11 +136,18 @@ export default async function adminGarmentRoutes(app, { ctx }) {
     approve: (request, id, note) => approveOne(request, id, note),
     reject: (request, id, note) => rejectOne(request, id, note),
     offline: (request, id) => offlineOne(request, id),
+    delete: (request, id) => deleteGarment(ctx, request, id),
   };
 
+  app.delete('/admin/garments/:id', { schema: { params: idParams } }, async request => {
+    await deleteGarment(ctx, request, request.params.id);
+    return { ok: true };
+  });
+
   app.post('/admin/garments/:id/approve', { schema: { params: idParams, body: noteBody(false) } }, async (request) => {
-    await approveOne(request, request.params.id, request.body?.note);
-    return { garment: view(request.params.id) };
+    const approved = await approveOne(request, request.params.id, request.body?.note);
+    const fresh = db.prepare('SELECT * FROM garment WHERE id = ?').get(approved.id) ?? approved;
+    return { garment: garmentView(fresh, loadDicts(db), now(), db) };
   });
 
   app.post('/admin/garments/:id/reject', { schema: { params: idParams, body: noteBody(true) } }, async (request) => {
@@ -137,7 +171,7 @@ export default async function adminGarmentRoutes(app, { ctx }) {
           required: ['ids', 'action'],
           properties: {
             ids: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'integer', minimum: 1 } },
-            action: { type: 'string', enum: ['approve', 'reject', 'offline'] },
+            action: { type: 'string', enum: ['approve', 'reject', 'offline', 'delete'] },
             note: { type: 'string', maxLength: 200 },
           },
         },
@@ -150,21 +184,47 @@ export default async function adminGarmentRoutes(app, { ctx }) {
       const ids = [...new Set(request.body.ids)];
       const ok = [];
       const failed = [];
+      const pendingUploads = [];
       for (const id of ids) {
         try {
-          await ACTIONS[action](request, id, note);
+          if (action === 'approve') {
+            const g = await approveOne(request, id, note, { backgroundUpload: true });
+            if (g && !g.xmax_url) pendingUploads.push(g);
+          } else {
+            await ACTIONS[action](request, id, note);
+          }
           ok.push(id);
         } catch (error) {
           if (!(error instanceof HttpError)) request.log.error(error);
           failed.push({ id, message: error instanceof HttpError ? error.message : '服务器错误' });
         }
       }
+      scheduleXmaxRetries(pendingUploads, request.log);
       // skipped 与商家批量接口同格式；failed 保留给已有调用方
       return { ok, failed, skipped: failed.map(({ id, message }) => ({ id, reason: message })) };
     },
   );
 
   // ---------- 加格（GAR-03：每次 +5） ----------
+
+  app.put('/admin/merchants/:id/slots', { schema: {
+    params: idParams,
+    body: { type: 'object', additionalProperties: false, required: ['quota'],
+      properties: { quota: { type: 'integer', minimum: 0, maximum: 1000000 } } },
+  } }, async request => {
+    const id = request.params.id;
+    const { quota } = request.body;
+    db.transaction(() => {
+      const previous = db.prepare(`SELECT m.slot_quota FROM merchant m JOIN account a ON a.id=m.account_id
+        WHERE a.id=? AND a.role='merchant'`).pluck().get(id);
+      if (previous === undefined) throw new HttpError(404, 'MERCHANT_NOT_FOUND', '商家不存在');
+      const { used } = slotUsage(db, id);
+      if (quota !== 0 && quota < used) throw new HttpError(409, 'SLOT_IN_USE', `已有 ${used} 件展示服饰，不能设置更少的格位`);
+      db.prepare('UPDATE merchant SET slot_quota=? WHERE account_id=?').run(quota, id);
+      audit(request, 'merchant.set_slots', 'merchant', id, { from: previous, to: quota });
+    })();
+    return { slots: slotUsage(db, id) };
+  });
 
   app.post('/admin/merchants/:id/add-slots', { schema: { params: idParams } }, async (request) => {
     const id = request.params.id;
@@ -174,8 +234,9 @@ export default async function adminGarmentRoutes(app, { ctx }) {
       .get(id);
     if (quota === undefined) throw new HttpError(404, 'MERCHANT_NOT_FOUND', '商家不存在');
     db.transaction(() => {
-      db.prepare('UPDATE merchant SET slot_quota = slot_quota + ? WHERE account_id = ?').run(SLOT_STEP, id);
-      audit(request, 'merchant.add_slots', 'merchant', id, { from: quota, to: quota + SLOT_STEP });
+      const next = quota === 0 ? 0 : quota + SLOT_STEP;
+      db.prepare('UPDATE merchant SET slot_quota = ? WHERE account_id = ?').run(next, id);
+      audit(request, 'merchant.add_slots', 'merchant', id, { from: quota, to: next });
     })();
     return { slots: slotUsage(db, id) };
   });

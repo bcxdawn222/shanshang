@@ -1,5 +1,21 @@
 <template>
   <div class="dashboard">
+    <!-- 代付方余额提醒：只针对正在替别的商家付积分的商家；余额正常时不占位，加载失败只在这里显示重试 -->
+    <LoadError v-if="sponsorAlerts.error" class="sponsor-alerts" :message="sponsorAlerts.error" :loading="sponsorAlerts.loading" @retry="loadSponsorAlerts" />
+    <div v-else-if="sponsorAlerts.items.length" class="sponsor-alerts">
+      <el-alert
+        v-for="a in sponsorAlerts.items"
+        :key="a.id"
+        :type="a.level === 'hidden' ? 'error' : 'warning'"
+        :title="sponsorAlertText(a)"
+        show-icon
+        :closable="false"
+      >
+        <template #default>
+          <el-button size="small" :type="a.level === 'hidden' ? 'danger' : 'warning'" @click="router.push({ path: '/admin/points', query: { tab: 'balances' } })">去充值</el-button>
+        </template>
+      </el-alert>
+    </div>
     <!-- 指标卡：宽屏一行四块（首块“待审核商家”为主指标，略宽），窄屏一块一行；各自独立加载，失败只影响本卡 -->
     <el-row :gutter="16" class="stat-row">
       <el-col v-for="c in cards" :key="c.key" :xs="24" :sm="12" :lg="c.primary ? 9 : 5">
@@ -110,7 +126,7 @@ import { onMounted, reactive } from 'vue';
 import { useRouter } from 'vue-router';
 import { api, mediaUrl } from '../../api.js';
 import LoadError from '../../components/LoadError.vue';
-import { fmtTime } from '../../store.js';
+import { fmtPoints, fmtTime } from '../../store.js';
 
 const router = useRouter();
 const TODO_LIMIT = 5;
@@ -120,6 +136,7 @@ const merchants = newState();
 const garments = newState();
 const devices = newState();
 const feedback = reactive({ loading: false, loaded: false, error: '', pending: 0 });
+const sponsorAlerts = newState();
 
 // 通用加载：成功写入 apply，失败只记录到本状态
 async function run(state, fetcher) {
@@ -153,6 +170,18 @@ const loadFeedback = () =>
   run(feedback, async () => {
     feedback.pending = (await api('admin/feedback', { query: { pageSize: 1 } })).pending;
   });
+
+const loadSponsorAlerts = () =>
+  run(sponsorAlerts, async () => {
+    sponsorAlerts.items = (await api('admin/points/sponsor-alerts')).items;
+  });
+// 文案与设计文档「界面」一节一致
+function sponsorAlertText(a) {
+  const names = a.sponsored.join('、');
+  return a.level === 'hidden'
+    ? `${a.brandName} 积分 ${fmtPoints(a.balance)} 低于展示阈值 ${fmtPoints(a.hideThreshold)}，它和 ${names} 的服饰已在设备上下架`
+    : `${a.brandName} 积分仅剩 ${fmtPoints(a.balance)}，已低于提醒线 ${fmtPoints(a.lowPointsWarnThreshold)}，正在为 ${names} 代付，请尽快充值`;
+}
 
 const cards = [
   {
@@ -191,6 +220,7 @@ const cards = [
 ];
 
 onMounted(() => {
+  loadSponsorAlerts();
   loadMerchants();
   loadGarments();
   loadDevices();
@@ -203,6 +233,8 @@ onMounted(() => {
   margin-bottom: 16px;
 }
 /* 同一行指标卡等高（主指标数字更大） */
+.sponsor-alerts { display: grid; gap: 8px; margin-bottom: 16px; }
+.sponsor-alerts :deep(.el-alert__description) { margin-top: 6px; }
 .stat-row > .el-col {
   display: flex;
 }

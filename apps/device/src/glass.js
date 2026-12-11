@@ -79,6 +79,7 @@ export function glassModal({ variant, title, children, onClose, class: extra } =
   let restoreFocus = null;
 
   function userClose() {
+    if (el.hidden) return;
     close();
     if (typeof onClose === 'function') onClose();
   }
@@ -109,16 +110,17 @@ export function glassModal({ variant, title, children, onClose, class: extra } =
     ),
   );
 
-  el.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || el.hidden) return;
+  const onDocumentKeyDown = (event) => {
+    if (event.key !== 'Escape' || el.hidden || !el.isConnected) return;
     event.preventDefault();
     userClose();
-  });
+  };
 
   function open() {
     if (!el.hidden) return;
     restoreFocus = document.activeElement;
     el.hidden = false;
+    document.addEventListener('keydown', onDocumentKeyDown);
     try {
       closeBtn.focus({ preventScroll: true });
     } catch {
@@ -129,6 +131,7 @@ export function glassModal({ variant, title, children, onClose, class: extra } =
   function close() {
     if (el.hidden) return;
     el.hidden = true;
+    document.removeEventListener('keydown', onDocumentKeyDown);
     const prev = restoreFocus;
     restoreFocus = null;
     if (prev && prev.isConnected && !prev.disabled && typeof prev.focus === 'function') {

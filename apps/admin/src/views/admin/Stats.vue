@@ -1,7 +1,22 @@
 <template>
-  <StatsPanel admin />
+  <div>
+    <el-tabs v-model="tab" class="admin-stats-tabs">
+      <el-tab-pane :label="at('全局经营统计', 'Platform Overview')" name="overview" />
+      <el-tab-pane :label="at('设备使用', 'Device Usage')" name="devices" />
+      <el-tab-pane :label="at('体型尺码需求分布', 'Size Demand Analytics')" name="sizing" />
+    </el-tabs>
+    <StatsPanel v-if="tab === 'overview'" admin />
+    <DeviceUsagePanel v-else-if="tab === 'devices'" admin />
+    <SizingStatsPanel v-else mode="admin" />
+  </div>
 </template>
 
 <script setup>
+import { ref } from 'vue';
 import StatsPanel from '../../components/StatsPanel.vue';
+import DeviceUsagePanel from '../../components/DeviceUsagePanel.vue';
+import SizingStatsPanel from '../../components/sizing/SizingStatsPanel.vue';
+import { at } from '../../i18n.ts';
+
+const tab = ref('overview');
 </script>
