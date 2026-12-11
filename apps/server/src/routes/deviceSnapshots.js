@@ -1,6 +1,6 @@
 import QRCode from 'qrcode';
 import { deviceAuthFor, requireBound } from '../lib/deviceGuard.js';
-import { DEVICE_SCOPE_SQL, PAYER_JOIN_SQL, promoteDue } from '../lib/garments.js';
+import { DEVICE_SCOPE_SQL, HOURLY_SCOPE_SQL, PAYER_JOIN_SQL, deviceScopeParams, promoteDue } from '../lib/garments.js';
 import { HttpError, isUniqueViolation } from '../lib/http.js';
 import { detectImage } from '../lib/images.js';
 import { getPointsConfig, toMilli } from '../lib/points.js';
@@ -66,7 +66,7 @@ export default async function deviceSnapshotRoutes(app, { ctx }) {
        ${PAYER_JOIN_SQL}
       WHERE g.id = ? AND g.deleted_at IS NULL AND g.placement = 'display'
         AND g.status = 'ready' AND g.available_at <= ? AND a.status = 'approved'
-        AND pm.balance_milli >= ? AND pa.status = 'approved' AND ${DEVICE_SCOPE_SQL}`,
+        AND (pm.balance_milli >= ? OR ${HOURLY_SCOPE_SQL}) AND pa.status = 'approved' AND ${DEVICE_SCOPE_SQL}`,
   );
   const codeTaken = db.prepare(`SELECT 1 FROM snapshot s WHERE s.code = @code AND ${ACTIVE_SQL}`);
   const insert = db.prepare(
@@ -86,7 +86,7 @@ export default async function deviceSnapshotRoutes(app, { ctx }) {
       const t = now();
       promoteDue(db, t);
       const hideMilli = toMilli(getPointsConfig(db).hideThreshold);
-      const garment = findVisibleGarment.get(request.body.garmentId, t, hideMilli, device.merchant_id, device.merchant_id, device.merchant_id);
+      const garment = findVisibleGarment.get(request.body.garmentId, t, hideMilli, device.merchant_id, ...deviceScopeParams(device.merchant_id));
       if (!garment) throw new HttpError(404, 'GARMENT_NOT_FOUND', '服饰不存在或已下架');
 
       const expiresAt = t + SNAPSHOT_TTL_MS;

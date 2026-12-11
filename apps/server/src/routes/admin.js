@@ -31,6 +31,7 @@ const merchantEditBody = {
   properties: {
     brandName: { type: 'string', minLength: 1, maxLength: 40 },
     pointsPayerId: { type: ['integer', 'null'], minimum: 1 },
+    coDisplayMerchantId: { type: ['integer', 'null'], minimum: 1 },
     trainMinutes: {
       anyOf: [
         { type: 'null' },
@@ -42,7 +43,7 @@ const merchantEditBody = {
 
 const MERCHANT_SELECT = `SELECT a.id, a.role, a.username, a.nickname, a.status, a.created_at,
         m.brand_name, m.contact, m.shop_location, m.slot_quota, m.review_note, m.reviewed_at, m.ui_mode,
-        m.points_payer_id, m.train_min_minutes, m.train_max_minutes
+        m.points_payer_id, m.train_min_minutes, m.train_max_minutes, m.co_display_merchant_id
    FROM account a
    JOIN merchant m ON m.account_id = a.id`;
 
@@ -59,6 +60,7 @@ function merchantListView(r) {
     createdAt: r.created_at,
     uiMode: r.ui_mode,
     pointsPayerId: r.points_payer_id ?? null,
+    coDisplayMerchantId: r.co_display_merchant_id ?? null,
     trainMinutes: trainMinutesOf(r),
     merchant: {
       brandName: r.brand_name,
@@ -233,7 +235,13 @@ export default async function adminRoutes(app, { ctx }) {
     const findRow = db.prepare(`${MERCHANT_SELECT} WHERE a.id = ? AND a.role = 'merchant'`);
     const current = findRow.get(id);
     if (!current) throw new HttpError(404, 'MERCHANT_NOT_FOUND', '商家不存在');
-    const { pointsPayerId, trainMinutes } = request.body;
+    const { pointsPayerId, trainMinutes, coDisplayMerchantId } = request.body;
+    if (coDisplayMerchantId != null) {
+      if (coDisplayMerchantId === id) throw new HttpError(400, 'CO_DISPLAY_INVALID', '不能选自己');
+      const other = db.prepare("SELECT a.status FROM account a JOIN merchant m ON m.account_id = a.id WHERE a.id = ? AND a.role = 'merchant'")
+        .get(coDisplayMerchantId);
+      if (!other || other.status !== 'approved') throw new HttpError(400, 'CO_DISPLAY_INVALID', '同屏商家必须是已审核的商家');
+    }
     const brandName = request.body.brandName?.trim();
     if (brandName !== undefined && (brandName.length < 1 || brandName.length > 40)) {
       throw new HttpError(400, 'BAD_REQUEST', '品牌名为 1 到 40 个字');
@@ -262,6 +270,10 @@ export default async function adminRoutes(app, { ctx }) {
       before.pointsPayerId = current.points_payer_id ?? null;
       after.pointsPayerId = pointsPayerId;
     }
+    if (coDisplayMerchantId !== undefined && coDisplayMerchantId !== (current.co_display_merchant_id ?? null)) {
+      before.coDisplayMerchantId = current.co_display_merchant_id ?? null;
+      after.coDisplayMerchantId = coDisplayMerchantId;
+    }
     const oldTrain = trainMinutesOf(current);
     if (trainMinutes !== undefined && JSON.stringify(trainMinutes) !== JSON.stringify(oldTrain)) {
       before.trainMinutes = oldTrain;
@@ -271,6 +283,9 @@ export default async function adminRoutes(app, { ctx }) {
       db.transaction(() => {
         if ('brandName' in after) db.prepare('UPDATE merchant SET brand_name = ? WHERE account_id = ?').run(after.brandName, id);
         if ('pointsPayerId' in after) db.prepare('UPDATE merchant SET points_payer_id = ? WHERE account_id = ?').run(after.pointsPayerId, id);
+        if ('coDisplayMerchantId' in after) {
+          db.prepare('UPDATE merchant SET co_display_merchant_id = ? WHERE account_id = ?').run(after.coDisplayMerchantId, id);
+        }
         if ('trainMinutes' in after) {
           db.prepare('UPDATE merchant SET train_min_minutes = ?, train_max_minutes = ? WHERE account_id = ?')
             .run(after.trainMinutes?.min ?? null, after.trainMinutes?.max ?? null, id);

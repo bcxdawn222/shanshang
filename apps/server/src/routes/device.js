@@ -9,6 +9,7 @@ import { deviceAuthFor, requireBound } from '../lib/deviceGuard.js';
 import { heartbeatBody, saveDevicePerformance } from '../lib/devicePerformance.ts';
 import { isMaintenancePinConfigured, verifyMaintenancePin } from '../lib/maintenancePin.ts';
 import { hasRecentAuthoritativeTryon } from '../lib/rtCapability.ts';
+import { billingModeForDevice, billingOptions } from '../lib/deviceHours.ts';
 import { AgentBudget } from '../agent/budget.ts';
 import { parseCalibrationJson } from '../sizing/charts.ts';
 import { normalizePowerOffAt, normalizeSleepWindow, takePendingPowerCommand } from '../lib/devicePower.js';
@@ -216,6 +217,10 @@ export default async function deviceRoutes(app, { ctx }) {
     async (request) => {
       requireBound(request);
       const t = now();
+      // 按小时的设备：时长由服务端按窗口扣，设备补报一律不按积分记账
+      if (billingModeForDevice(db, billingOptions(db), request.device.id) === 'hourly') {
+        return { accepted: 0, duplicates: request.body.segments.length, skipped: 0, balance: null, lowPointsAlert: false };
+      }
       if (hasRecentAuthoritativeTryon(db, request.device.id, t)) {
         const { balance, lowPointsAlert } = pointsSnapshotForDevice(db, request.device.merchant_id);
         return { accepted: 0, duplicates: request.body.segments.length, skipped: 0, balance, lowPointsAlert };

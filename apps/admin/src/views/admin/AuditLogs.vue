@@ -58,6 +58,7 @@ import { fmtTime } from '../../store.js';
 const PAGE = 50;
 const ACTION_TEXT = {
   'garment.advance_review': '商家批量提前通过',
+  'garment.update': '总后台修改服饰',
   'garment.advance_review.request': '商家申请提前通过',
   'admin.login': '管理员登录',
   'merchant.approve': '审核通过',
@@ -71,6 +72,8 @@ const ACTION_TEXT = {
   'device.disable': '停用设备',
   'device.enable': '启用设备',
   'device.delete': '删除待绑定设备',
+  'device.hours_adjust': '调整设备时长',
+  'device.demo': '设置演示机',
   'settings.update': '修改平台设置',
   'points.add': '加积分',
   'points.deduct': '扣积分',

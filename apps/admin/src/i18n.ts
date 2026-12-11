@@ -64,6 +64,7 @@ const TITLE_EN: Record<string, string> = {
   商家与服饰: 'Merchants & Catalog',
   商家管理: 'Merchants',
   服饰审核: 'Garment Review',
+  服饰管理: 'Garment Management',
   标签字典: 'Dictionaries',
   设备与投放: 'Devices & Ads',
   设备管理: 'Devices',

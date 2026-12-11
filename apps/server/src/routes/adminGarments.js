@@ -1,7 +1,8 @@
 import { closeInvalidBoostOrders } from '../payments/boostInvalidation.ts';
 import { writeAudit } from '../lib/audit.js';
 import { deleteGarment } from '../lib/garmentDeletion.js';
-import { garmentView, loadDicts, promoteDue, retryXmaxUpload, slotUsage } from '../lib/garments.js';
+import { garmentView, loadDicts, parseGarmentFields, promoteDue, retryXmaxUpload, slotUsage } from '../lib/garments.js';
+import { createGarment, readUpload } from '../lib/garmentUpload.js';
 import { requireAccount } from '../lib/guards.js';
 import { HttpError, isUniqueViolation } from '../lib/http.js';
 
@@ -142,6 +143,57 @@ export default async function adminGarmentRoutes(app, { ctx }) {
   app.delete('/admin/garments/:id', { schema: { params: idParams } }, async request => {
     await deleteGarment(ctx, request, request.params.id);
     return { ok: true };
+  });
+
+  // ---------- 服饰增改（总后台替商家上传、编辑信息） ----------
+
+  const brandView = (id) => {
+    const g = loadGarment(id);
+    const brandName = db.prepare('SELECT brand_name FROM merchant WHERE account_id = ?').pluck().get(g.merchant_id) ?? null;
+    return { ...garmentView(g, loadDicts(db), now(), db), brandName };
+  };
+
+  // 新增：表单同商家上传，另带 merchantId；格位、训练等待、自动上架全部沿用商家上传流程
+  app.post('/admin/garments', async (request, reply) => {
+    const upload = await readUpload(request, true);
+    const merchantId = Number(upload.fields.merchantId);
+    const merchant = Number.isInteger(merchantId) && merchantId > 0
+      ? db.prepare("SELECT a.status FROM account a JOIN merchant m ON m.account_id = a.id WHERE a.id = ? AND a.role = 'merchant'").get(merchantId)
+      : null;
+    if (!merchant) throw new HttpError(400, 'BAD_REQUEST', '请选择商家');
+    if (merchant.status !== 'approved') {
+      throw new HttpError(409, 'MERCHANT_NOT_APPROVED', '该商家未审核通过或已停用，不能上传服饰');
+    }
+    const id = await createGarment(ctx, request, merchantId, upload, { merchantId, byAdmin: true });
+    reply.code(201);
+    return { garment: brandView(id), slots: slotUsage(db, merchantId) };
+  });
+
+  // 编辑：字段与上传表单同名、同校验（价格为元的字符串，场景为逗号分隔的 id）
+  const EDITABLE = ['title', 'gender', 'setType', 'categoryId', 'colorId', 'sceneIds', 'discountText', 'shopLocation',
+    'suitPrice', 'topPrice', 'bottomPrice'];
+  app.patch('/admin/garments/:id', { schema: { params: idParams, body: {
+    type: 'object', additionalProperties: false, required: ['title', 'gender'],
+    properties: Object.fromEntries(EDITABLE.map((k) => [k, { type: 'string', maxLength: 400 }])),
+  } } }, async (request) => {
+    const g = loadGarment(request.params.id);
+    const input = parseGarmentFields(loadDicts(db), request.body);
+    const next = {
+      title: input.title, gender: input.gender, set_type: input.setType, category_id: input.categoryId,
+      color_id: input.colorId, scene_ids: JSON.stringify(input.sceneIds), discount_text: input.discountText,
+      shop_location: input.shopLocation, suit_price_fen: input.suitPriceFen, top_price_fen: input.topPriceFen,
+      bottom_price_fen: input.bottomPriceFen,
+    };
+    const changed = Object.keys(next).filter((col) => (g[col] ?? null) !== next[col]);
+    if (changed.length) {
+      db.transaction(() => {
+        const cols = Object.keys(next);
+        db.prepare(`UPDATE garment SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND deleted_at IS NULL`)
+          .run(...cols.map((c) => next[c]), now(), g.id);
+        audit(request, 'garment.update', 'garment', g.id, { merchantId: g.merchant_id, changed });
+      })();
+    }
+    return { garment: brandView(g.id), changed };
   });
 
   app.post('/admin/garments/:id/approve', { schema: { params: idParams, body: noteBody(false) } }, async (request) => {

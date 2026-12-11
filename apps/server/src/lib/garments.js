@@ -22,10 +22,22 @@ const PAYER_LEFT_JOIN_SQL =
   'LEFT JOIN merchant pm ON pm.account_id = COALESCE(m.points_payer_id, m.account_id) LEFT JOIN account pa ON pa.id = pm.account_id';
 
 /**
- * 设备范围：设备商家自己的服饰，加上设备商家代付方的服饰。参数为 设备商家 ×3；设备商家为 null 时不限
+ * 设备范围：设备商家自己的服饰，加上设备商家代付方、同屏商家（co_display_merchant_id）的服饰。
+ * 参数用 deviceScopeParams(设备商家)；设备商家为 null 时不限
  */
 export const DEVICE_SCOPE_SQL =
-  '(? IS NULL OR g.merchant_id = ? OR g.merchant_id = (SELECT points_payer_id FROM merchant WHERE account_id = ?))';
+  '(? IS NULL OR g.merchant_id = ? OR g.merchant_id = (SELECT points_payer_id FROM merchant WHERE account_id = ?)' +
+  ' OR g.merchant_id = (SELECT co_display_merchant_id FROM merchant WHERE account_id = ?))';
+export const deviceScopeParams = (merchantId) => [merchantId, merchantId, merchantId, merchantId];
+
+/**
+ * 设备商家按小时计费（全站开关 domestic_billing=hourly、站点非海外、设备商家是国内商家）：
+ * 它的设备上服饰不再看积分余额。参数为 设备商家 ×1；与 deviceHours.ts 的 billingModeForDevice 同口径
+ */
+export const HOURLY_SCOPE_SQL =
+  "((SELECT value FROM setting WHERE key = 'domestic_billing') = 'hourly'" +
+  " AND COALESCE((SELECT value FROM setting WHERE key = 'admin_ui_mode'), 'domestic') != 'overseas'" +
+  " AND (SELECT ui_mode FROM merchant WHERE account_id = ?) = 'domestic')";
 
 /** 审核期已到、无人处理的服饰自动上架。列表接口查询前调用，不依赖定时任务 */
 export function promoteDue(db, nowMs) {
@@ -62,10 +74,10 @@ export function deviceGarments(db, nowMs, merchantId = null) {
          JOIN merchant m ON m.account_id = g.merchant_id
          ${PAYER_JOIN_SQL}
         WHERE g.deleted_at IS NULL AND g.placement = 'display' AND g.status = 'ready' AND g.available_at <= ? AND a.status = 'approved'
-          AND pm.balance_milli >= ? AND pa.status = 'approved' AND ${DEVICE_SCOPE_SQL}
-        ORDER BY g.merchant_id, g.id`,
+          AND (pm.balance_milli >= ? OR ${HOURLY_SCOPE_SQL}) AND pa.status = 'approved' AND ${DEVICE_SCOPE_SQL}
+        ORDER BY (g.merchant_id = ?) DESC, g.merchant_id, g.id`,
     )
-    .all(nowMs, toMilli(getPointsConfig(db).hideThreshold), merchantId, merchantId, merchantId);
+    .all(nowMs, toMilli(getPointsConfig(db).hideThreshold), merchantId, ...deviceScopeParams(merchantId), merchantId);
   return rows.map((g) => ({
     id: g.id,
     merchantId: g.merchant_id,
@@ -103,9 +115,9 @@ export function findVisibleDeviceGarment(db, nowMs, id, merchantId = null) {
        ${PAYER_LEFT_JOIN_SQL}
       WHERE g.id = ? AND g.deleted_at IS NULL AND g.placement = 'display'
         AND g.status = 'ready' AND g.available_at <= ? AND a.status = 'approved'
-        AND (m.account_id IS NULL OR (pm.balance_milli >= ? AND pa.status = 'approved'))
+        AND (m.account_id IS NULL OR ((pm.balance_milli >= ? OR ${HOURLY_SCOPE_SQL}) AND pa.status = 'approved'))
         AND ${DEVICE_SCOPE_SQL}`,
-  ).get(id, nowMs, threshold, merchantId, merchantId, merchantId);
+  ).get(id, nowMs, threshold, merchantId, ...deviceScopeParams(merchantId));
 }
 
 /** 查询 RT 代理转发的参考图地址归属的设备可见展示服饰（供权限核验与权威计费共用） */
@@ -120,11 +132,11 @@ export function findVisibleGarmentByRefUrl(db, nowMs, xmaxUrl, merchantId = null
        ${PAYER_LEFT_JOIN_SQL}
       WHERE g.xmax_url = ? AND g.deleted_at IS NULL AND g.placement = 'display'
         AND g.status = 'ready' AND g.available_at <= ? AND a.status = 'approved'
-        AND (m.account_id IS NULL OR (pm.balance_milli >= ? AND pa.status = 'approved'))
+        AND (m.account_id IS NULL OR ((pm.balance_milli >= ? OR ${HOURLY_SCOPE_SQL}) AND pa.status = 'approved'))
         AND ${DEVICE_SCOPE_SQL}
       ORDER BY g.id ASC
       LIMIT 1`,
-  ).get(xmaxUrl, nowMs, threshold, merchantId, merchantId, merchantId) ?? null;
+  ).get(xmaxUrl, nowMs, threshold, merchantId, ...deviceScopeParams(merchantId)) ?? null;
 }
 
 /** 校验 RT 代理转发的参考图地址是否归属当前设备可见的在架展示服饰 */

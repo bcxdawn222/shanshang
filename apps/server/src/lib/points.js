@@ -146,10 +146,12 @@ export function isSponsored(db, merchantId) {
   return merchantId != null && pointsPayerId(db, merchantId) !== merchantId;
 }
 
-/** 设备范围：设备商家自己的服饰，或设备商家代付方的服饰；设备商家为空时不限（与 garments.js DEVICE_SCOPE_SQL 同口径） */
+/** 设备范围：设备商家自己的服饰，或设备商家代付方、同屏商家的服饰；设备商家为空时不限（与 garments.js DEVICE_SCOPE_SQL 同口径） */
 export function inDeviceScope(db, scopeMerchantId, garmentMerchantId) {
   if (scopeMerchantId == null || garmentMerchantId === scopeMerchantId) return true;
-  return pointsPayerId(db, scopeMerchantId) === garmentMerchantId;
+  if (pointsPayerId(db, scopeMerchantId) === garmentMerchantId) return true;
+  const coDisplay = db.prepare('SELECT co_display_merchant_id FROM merchant WHERE account_id = ?').pluck().get(scopeMerchantId);
+  return coDisplay != null && coDisplay === garmentMerchantId;
 }
 
 /** 试穿扣费落到谁名下：代付时 note 记「代付·<服饰商家品牌名>」，自己付时 note 为空（与旧行为一致） */

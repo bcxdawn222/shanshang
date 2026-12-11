@@ -146,6 +146,7 @@ async function ensureRefUrl(_client, garment, signal) {
 
 function friendlyError(error) {
   const message = String(error?.message || error || '');
+  if (error?.details?.business_code === 'HOURS_EXHAUSTED' || /时长已用完|HOURS_EXHAUSTED/.test(message)) return '试穿时长已用完，请联系销售充值';
   if (typeof error?.retryable === 'boolean') return message;
   if (error?.code === 'INVALID_API_KEY') return '试穿密钥无效，请管理员核对上游配置';
   if (/permission|notallowed|denied|拒绝/i.test(message)) return '摄像头没有权限，请联系工作人员';
@@ -155,6 +156,8 @@ function friendlyError(error) {
 }
 
 function isRetryable(error) {
+  // 时长用完重连也没用，等商家充值
+  if (error?.details?.business_code === 'HOURS_EXHAUSTED' || /时长已用完|HOURS_EXHAUSTED/.test(String(error?.message || error || ''))) return false;
   if (typeof error?.retryable === 'boolean') return error.retryable;
   if (['INVALID_API_KEY', 'INVALID_CONFIGURATION', 'CAMERA_PERMISSION_DENIED',
     'MEDIA_ERROR', 'UNSAFE_IMAGE', 'CANCELLED'].includes(error?.code)) return false;

@@ -48,6 +48,8 @@ import sizeCharts from './routes/sizeCharts.ts';
 import consumerTestAccess from './routes/consumerTestAccess.ts';
 import consumerRecordings from './routes/consumerRecordings.ts';
 import adminCharacterAds from './routes/adminCharacterAds.ts';
+import adminHourlyRoutes from './routes/adminHourly.ts';
+import deviceHoursRoutes from './routes/deviceHours.ts';
 import { pollConsumer, failInterruptedSessions, tickConsumerLocal } from './consumer/poll.ts';
 import { createSecurity } from './security/index.ts';
 import { NOT_FOUND } from './security/gate.ts';
@@ -263,6 +265,8 @@ export async function buildApp({
     consumerTestAccess,
     consumerRecordings,
     adminCharacterAds,
+    adminHourlyRoutes,
+    deviceHoursRoutes,
   ]) {
     await app.register(routes, { prefix: '/api', ctx });
   }

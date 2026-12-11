@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import type { Db } from '../payments/types.ts';
 import { appendEntry, billingTarget, costMilli, getPointsConfig } from './points.js';
+import { billingModeForDevice, billingOptions, canStart, ensureWindow } from './deviceHours.ts';
 import { sealRtToken, unsealRtTokenResult } from './rtToken.js';
 
 export type CapabilityScope = 'tryon' | 'character' | 'test';
@@ -55,6 +56,29 @@ const STALE_SESSION_TIMEOUT_MS = 45_000;
 const MAX_SEGMENT_SETTLE_MS = 600_000;
 const RECENT_TRYON_WINDOW_MS = 15 * 60_000;
 const inFlightSingleSessions = new Set<string>();
+const HOURS_EXHAUSTED_MESSAGE = '试穿时长已用完，请联系销售充值';
+
+/** 时长用完不是安全事件：signal 为 null，转发层不记安全信号 */
+type RtSignal = 'rt.cap' | 'rt.session_bound' | null;
+
+function isHourly(ctx: CapabilityContext, deviceId: number): boolean {
+  return billingModeForDevice(ctx.db, billingOptions(ctx.db), deviceId) === 'hourly';
+}
+
+function hoursExhausted() {
+  return { ok: false as const, status: 402, code: 'HOURS_EXHAUSTED', signal: null, message: HOURS_EXHAUSTED_MESSAGE };
+}
+
+/** 按小时设备没时长了：结束计费会话并关闭上游渲染，设备弹充值页 */
+function closeForHours(ctx: CapabilityContext, cap: RtCapabilityRow, sessionId: string): void {
+  ctx.db.transaction(() => {
+    const row = ctx.db.prepare<TryonBillingSessionRow>(
+      'SELECT * FROM tryon_billing_session WHERE rt_session_id = ? AND device_id = ? AND closed_at IS NULL',
+    ).get(sessionId, cap.device_id);
+    if (row) settleTryonSessionRow(ctx, row.id, ctx.now(), true);
+  })();
+  forceCloseUpstream(ctx, sessionId, cap.sealed_token, ctx.log);
+}
 
 export function issueCapability(
   ctx: CapabilityContext,
@@ -233,7 +257,7 @@ function isEntitlementStillActive(ctx: CapabilityContext, cap: RtCapabilityRow):
 
 export type CapabilityCheckResult =
   | { ok: true; cap: RtCapabilityRow | null }
-  | { ok: false; status: number; code: string; signal: 'rt.cap' | 'rt.session_bound'; message: string };
+  | { ok: false; status: number; code: string; signal: RtSignal; message: string };
 
 export function checkCapability(
   ctx: CapabilityContext,
@@ -298,6 +322,7 @@ export function verifyBeforeEndpoint(
         message: '当前体验凭证已建立会话，不能重复创建',
       };
     }
+    if (!singleSession && isHourly(ctx, cap.device_id) && !canStart(ctx.db, cap.device_id, ctx.now())) return hoursExhausted();
     return { ok: true, cap };
   }
   if (!sessionId) return { ok: true, cap };
@@ -356,6 +381,14 @@ export function verifyBeforeEndpoint(
       message: '当前试穿会话已结束或已超时关闭',
     };
   }
+  // 换衣即在用：窗口到点先续扣，没时长就结束会话
+  if (endpoint === 'relay' && isHourly(ctx, cap.device_id)) {
+    const w = ensureWindow(ctx.db, { deviceId: cap.device_id, now: ctx.now(), rtSessionId: sessionId });
+    if (!w.ok) {
+      closeForHours(ctx, cap, sessionId);
+      return hoursExhausted();
+    }
+  }
   return { ok: true, cap };
 }
 
@@ -364,7 +397,7 @@ export function bindCreatedSession(
   cap: RtCapabilityRow | null,
   sessionId: string,
   log?: { warn?: (obj: Record<string, unknown>, msg: string) => void },
-): { ok: true } | { ok: false; status: number; code: string; signal: 'rt.cap' | 'rt.session_bound'; message: string } {
+): { ok: true } | { ok: false; status: number; code: string; signal: RtSignal; message: string } {
   if (!cap) return { ok: true };
   const nowMs = ctx.now();
   if (cap.scope === 'character' || cap.scope === 'test') {
@@ -389,6 +422,14 @@ export function bindCreatedSession(
       (device_id, rt_session_id, token_id, started_at, last_heartbeat_at)
      VALUES (?, ?, ?, ?, ?)`,
   ).run(cap.device_id, sessionId, cap.token_id, nowMs, nowMs);
+  // 按小时：会话真正建成才扣（建会话前只检查能否开始）；并发下余额已被扣光则关掉刚建的会话
+  if (isHourly(ctx, cap.device_id)) {
+    const w = ensureWindow(ctx.db, { deviceId: cap.device_id, now: nowMs, rtSessionId: sessionId });
+    if (!w.ok) {
+      closeForHours(ctx, cap, sessionId);
+      return hoursExhausted();
+    }
+  }
   return { ok: true };
 }
 
@@ -406,7 +447,8 @@ function settleTryonSessionRow(ctx: CapabilityContext, rowId: number, untilMs: n
       // 有代付方时扣代付方，note 记「代付·<服饰商家>」；没有代付方时与旧行为一致
       const target = billingTarget(ctx.db, row.active_merchant_id);
       const merchantExists = ctx.db.prepare('SELECT 1 FROM merchant WHERE account_id = ?').get(target.merchantId);
-      if (merchantExists) {
+      // 按小时的设备不再按积分扣，只记会话时长
+      if (merchantExists && !isHourly(ctx, row.device_id)) {
         appendEntry(ctx.db, {
           merchantId: target.merchantId,
           note: target.note,
@@ -473,8 +515,8 @@ export function onTryonRelayGarment(
   })();
 }
 
-export function onTryonHeartbeat(ctx: CapabilityContext, cap: RtCapabilityRow | null, sessionId: string): void {
-  if (!cap || cap.scope !== 'tryon') return;
+export function onTryonHeartbeat(ctx: CapabilityContext, cap: RtCapabilityRow | null, sessionId: string): { exhausted: boolean } {
+  if (!cap || cap.scope !== 'tryon') return { exhausted: false };
   const nowMs = ctx.now();
   ctx.db.transaction(() => {
     const row = ctx.db.prepare<TryonBillingSessionRow>(
@@ -489,6 +531,16 @@ export function onTryonHeartbeat(ctx: CapabilityContext, cap: RtCapabilityRow | 
       ).run(nowMs, row.id);
     }
   })();
+  // 按小时：窗口到点续扣 1 小时；没时长就结束会话
+  if (!isHourly(ctx, cap.device_id)) return { exhausted: false };
+  const open = ctx.db.prepare<{ id: number }>(
+    'SELECT id FROM tryon_billing_session WHERE rt_session_id = ? AND device_id = ? AND closed_at IS NULL',
+  ).get(sessionId, cap.device_id);
+  if (!open) return { exhausted: false };
+  const w = ensureWindow(ctx.db, { deviceId: cap.device_id, now: nowMs, rtSessionId: sessionId });
+  if (w.ok) return { exhausted: false };
+  closeForHours(ctx, cap, sessionId);
+  return { exhausted: true };
 }
 
 export function onSessionClosed(ctx: CapabilityContext, cap: RtCapabilityRow | null, sessionId: string): void {

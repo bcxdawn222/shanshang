@@ -167,7 +167,7 @@ const domesticMenus = computed(() =>
           icon: Shop,
           children: [
             { path: '/admin/merchants', title: '商家管理' },
-            { path: '/admin/garments', title: '服饰审核' },
+            { path: '/admin/garments', title: '服饰管理' },
             { path: '/admin/dicts', title: '标签字典' },
           ],
         },
@@ -176,6 +176,7 @@ const domesticMenus = computed(() =>
           icon: Monitor,
           children: [
             { path: '/admin/devices', title: '设备管理' },
+            { path: '/admin/hours', title: '设备时长' },
             { path: '/admin/ads', title: '广告素材' },
             { path: '/admin/playlists', title: '播放列表' },
             { path: '/admin/character-ads', title: '角色广告浮窗' },

@@ -25,3 +25,12 @@ body .outfit-type[aria-selected="false"] { color: #0754b5; background: #fff; tex
 body .glass-navbar { backdrop-filter: none; }
 body button:focus-visible { outline: 3px solid #2381de; outline-offset: 3px; }
 body .btn.btn-primary { color: #fff; background: #0966cc; }
+
+/* 按小时计费：时长快用完 / 已用完的提示，浮在画面底部，不挡操作、不打断试穿 */
+.hours-toast {
+  position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 9000;
+  max-width: min(90vw, 640px); padding: 12px 20px; border-radius: 12px;
+  background: #b72b39; color: #fff; font-size: 18px; line-height: 1.5; text-align: center;
+  box-shadow: 0 8px 20px -6px #00000066; pointer-events: none;
+}
+.hours-toast[hidden] { display: none; }

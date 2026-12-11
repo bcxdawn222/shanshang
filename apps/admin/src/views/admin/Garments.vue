@@ -19,7 +19,21 @@
           aria-label="商家 / 名称 / 品类 / 颜色 / 场景"
         />
         <el-button @click="load">刷新</el-button>
+        <el-button type="primary" @click="openCreate">新增服饰</el-button>
       </div>
+    </div>
+    <!-- 分门别类：性别页签 + 商家、品类筛选（本地筛选，数量随当前状态页签变化） -->
+    <div class="filter-bar">
+      <el-radio-group v-model="genderTab" size="small">
+        <el-radio-button value="">全部（{{ countBy(() => true) }}）</el-radio-button>
+        <el-radio-button v-for="(label, key) in GENDER_TABS" :key="key" :value="key">{{ label }}（{{ countBy((g) => g.gender === key) }}）</el-radio-button>
+      </el-radio-group>
+      <el-select v-model="merchantFilter" clearable filterable placeholder="全部商家" aria-label="按商家筛选" class="filter">
+        <el-option v-for="m in merchantOptions" :key="m.id" :label="`${m.name}（${m.count}）`" :value="m.id" />
+      </el-select>
+      <el-select v-model="categoryFilter" clearable placeholder="全部品类" aria-label="按品类筛选" class="filter">
+        <el-option v-for="d in dicts.category" :key="d.id" :label="d.name" :value="d.id" />
+      </el-select>
     </div>
     <!-- 批量操作：未勾选时禁用；逐条处理，结果按成功/失败条数提示 -->
     <div class="batch-bar">
@@ -32,7 +46,7 @@
     <p class="muted intro">商户提交的提前申请可在此批量通过或驳回；未提前处理的服饰仍按原训练时间自动完成。</p>
 
     <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
-    <el-table ref="tableRef" v-else v-loading="loading" :data="filtered" border stripe @selection-change="(rows) => (selected = rows)">
+    <el-table ref="tableRef" v-else v-loading="loading" :data="shown" border stripe @selection-change="(rows) => (selected = rows)">
       <template #empty>
         <el-empty :image-size="80" :description="emptyText('暂无服饰')" />
       </template>
@@ -88,8 +102,9 @@
       <el-table-column label="备注" min-width="120" show-overflow-tooltip>
         <template #default="{ row }">{{ row.reviewNote || '-' }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="215" fixed="right">
+      <el-table-column label="操作" width="255" fixed="right">
         <template #default="{ row }">
+          <el-button link type="primary" :disabled="busyId !== null || batchAction !== ''" @click="openEdit(row)">编辑</el-button>
           <!-- 操作进行中：当前按钮转圈，所有行动作与批量操作互斥，防止确认框前后连点重复提交 -->
           <el-button v-if="canApprove(row)" link type="success" :loading="isBusy(row, 'approve')" :disabled="busyId !== null || batchAction !== ''" @click="approve(row)">
             {{ row.status === 'reviewing' ? '提前通过' : '恢复上架' }}
@@ -102,6 +117,7 @@
         </template>
       </el-table-column>
     </el-table>
+    <AdminGarmentDialog v-model="dialogOpen" :garment="editingRow" :merchants="merchants" :dicts="dicts" @saved="load" />
   </div>
 </template>
 
@@ -111,6 +127,8 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { computed, onMounted, ref, watch } from 'vue';
 import { api, mediaUrl } from '../../api.js';
 import LoadError from '../../components/LoadError.vue';
+import AdminGarmentDialog from '../../components/garments/AdminGarmentDialog.vue';
+import { getDictionaries } from '../../merchandisingApi.ts';
 import { useListQuery } from '../../composables/useListQuery.js';
 import { fmtTime } from '../../store.js';
 
@@ -126,6 +144,52 @@ const { keyword, filtered, emptyText } = useListQuery(
   ['brandName', 'title', 'category', 'color', 'scenes', 'reviewNote', (g) => GENDER[g.gender], (g) => SET_TYPE[g.setType]],
   { status: { ref: status, values: ['requested', 'reviewing', 'ready', 'rejected', 'offline', ''] } },
 );
+// ---------- 分门别类筛选 ----------
+const GENDER_TABS = { female: '女装', male: '男装', kid: '童装' };
+const genderTab = ref('');
+const merchantFilter = ref(null);
+const categoryFilter = ref(null);
+// 关键字过滤后，再按商家、品类过滤；性别页签的数量基于这一步
+const preGender = computed(() => filtered.value.filter((g) =>
+  (merchantFilter.value === null || merchantFilter.value === '' || g.merchantId === merchantFilter.value) &&
+  (categoryFilter.value === null || categoryFilter.value === '' || g.categoryId === categoryFilter.value)));
+const shown = computed(() => preGender.value.filter((g) => !genderTab.value || g.gender === genderTab.value));
+const countBy = (fn) => preGender.value.filter(fn).length;
+const merchantOptions = computed(() => {
+  const map = new Map();
+  for (const g of items.value) {
+    const m = map.get(g.merchantId) ?? { id: g.merchantId, name: g.brandName, count: 0 };
+    m.count += 1;
+    map.set(g.merchantId, m);
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count);
+});
+
+// ---------- 新增 / 编辑 ----------
+const dicts = ref({ genders: {}, setTypes: {}, category: [], color: [], scene: [] });
+const merchants = ref([]);
+const dialogOpen = ref(false);
+const editingRow = ref(null);
+async function loadOptions() {
+  try {
+    const [d, m] = await Promise.all([getDictionaries(), api('admin/merchants', { query: { status: 'approved' } })]);
+    dicts.value = d;
+    merchants.value = m.items;
+  } catch (e) {
+    ElMessage.error(e.message || '加载选项失败');
+  }
+}
+async function openCreate() {
+  if (!merchants.value.length) await loadOptions();
+  editingRow.value = null;
+  dialogOpen.value = true;
+}
+async function openEdit(row) {
+  if (!dicts.value.category.length) await loadOptions();
+  editingRow.value = row;
+  dialogOpen.value = true;
+}
+
 watch(status, () => {
   selected.value = [];
   tableRef.value?.clearSelection();
@@ -289,7 +353,7 @@ async function batch(action) {
   }
 }
 
-onMounted(load);
+onMounted(() => { void load(); void loadOptions(); });
 </script>
 
 <style scoped>
@@ -314,6 +378,16 @@ onMounted(load);
 }
 .search {
   width: 240px;
+}
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.filter {
+  width: 200px;
 }
 .batch-bar {
   display: flex;

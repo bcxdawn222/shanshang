@@ -127,7 +127,7 @@ export function createRtForwarder(ctx) {
       (endpoint === 'heartbeat' || endpoint === 'close') ? request.params.sessionId : undefined;
     const preRes = verifyBeforeEndpoint(ctx, cap, endpoint, targetSessionId);
     if (!preRes.ok) {
-      identifiedSignal(preRes.signal);
+      if (preRes.signal) identifiedSignal(preRes.signal);
       return reject(preRes.status, preRes.message, preRes.code);
     }
     if (!config.xmax.apiBase) return reject(503, '实时渲染服务尚未配置');
@@ -168,7 +168,7 @@ export function createRtForwarder(ctx) {
           if (typeof id === 'string' && SESSION_ID_RE.test(id)) {
             const bound = bindCreatedSession(ctx, cap, id, request.log);
             if (!bound.ok) {
-              identifiedSignal(bound.signal);
+              if (bound.signal) identifiedSignal(bound.signal);
               return reject(bound.status, bound.message, bound.code);
             }
             security.usage.created(device.id, id, token.scope, token.model ?? body.model);
@@ -177,7 +177,9 @@ export function createRtForwarder(ctx) {
           if (matchedGarment) onTryonRelayGarment(ctx, cap, body.sessionId, matchedGarment);
         } else if (endpoint === 'heartbeat') {
           security.usage.heartbeat(device.id, request.params.sessionId);
-          onTryonHeartbeat(ctx, cap, request.params.sessionId);
+          if (onTryonHeartbeat(ctx, cap, request.params.sessionId).exhausted) {
+            return reject(402, '试穿时长已用完，请联系销售充值', 'HOURS_EXHAUSTED');
+          }
         } else if (endpoint === 'close') {
           security.usage.closed(device.id, request.params.sessionId);
           onSessionClosed(ctx, cap, request.params.sessionId);

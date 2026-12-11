@@ -24,6 +24,7 @@ import { createDeviceSync } from './deviceSync.ts';
 import { flushDiagnostics } from './diagnosticQueue.ts';
 import { createRouter } from './router.js';
 import { createPointsExperience } from './views/devicePoints';
+import { createHoursExperience } from './views/deviceHours';
 import { acceptHeartbeatPoints, resetPoints } from './pointsState';
 import { createShortDisconnect } from './shortDisconnect';
 import { flushSegments } from './segments.js';
@@ -95,7 +96,8 @@ const voiceOwner = () => `${identity?.token || ''}:${assignedMerchantId ?? ''}`;
 const isVoiceActive = () => voiceRuntime?.isVoiceActive() === true;
 const pointsExperience = createPointsExperience(() => mode !== 'bound' || isAfterHours() || isTryonActive() || isConsumerActive() || isCharacterActive());
 const networkRecovery = createShortDisconnect();
-window.addEventListener('pagehide', () => { pointsExperience.dispose(); networkRecovery.dispose(); });
+const hoursExperience = createHoursExperience(() => mode === 'bound' && !isAfterHours());
+window.addEventListener('pagehide', () => { pointsExperience.dispose(); hoursExperience.dispose(); networkRecovery.dispose(); });
 function destroyVoice() {
   voiceLoad++;
   voiceWidget?.destroy();

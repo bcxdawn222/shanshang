@@ -7,6 +7,7 @@ interface MerchantRow {
   id: number;
   status: string;
   pointsPayerId: number | null;
+  coDisplayMerchantId: number | null;
   trainMinutes: { min: number; max: number } | null;
   merchant: { brandName: string };
 }
@@ -16,6 +17,7 @@ const emit = defineEmits<{ saved: [] }>();
 
 const brandName = ref('');
 const payerId = ref<number | null>(null);
+const coDisplayId = ref<number | null>(null);
 const customTrain = ref(false);
 const trainMin = ref(40);
 const trainMax = ref(40);
@@ -27,12 +29,14 @@ const busy = ref(false);
 const payerOptions = computed(() => approved.value.filter(m => m.id !== props.merchant?.id && m.pointsPayerId === null));
 // 本商家正在给别人代付时，自己不能再设代付方
 const sponsoring = computed(() => approved.value.filter(m => m.pointsPayerId === props.merchant?.id).map(m => m.merchant.brandName));
+const coDisplayOptions = computed(() => approved.value.filter(m => m.id !== props.merchant?.id));
 const trainInvalid = computed(() => customTrain.value && trainMin.value > trainMax.value);
 
 watch(open, async value => {
   if (!value || !props.merchant) return;
   brandName.value = props.merchant.merchant.brandName;
   payerId.value = props.merchant.pointsPayerId;
+  coDisplayId.value = props.merchant.coDisplayMerchantId ?? null;
   customTrain.value = props.merchant.trainMinutes !== null;
   trainMin.value = props.merchant.trainMinutes?.min ?? 40;
   trainMax.value = props.merchant.trainMinutes?.max ?? 40;
@@ -54,6 +58,7 @@ async function save() {
       body: {
         brandName: name,
         pointsPayerId: payerId.value,
+        coDisplayMerchantId: coDisplayId.value,
         trainMinutes: customTrain.value ? { min: trainMin.value, max: trainMax.value } : null,
       },
     });
@@ -70,6 +75,13 @@ async function save() {
     <el-form label-width="110px">
       <el-form-item label="品牌名">
         <el-input v-model="brandName" maxlength="40" show-word-limit :disabled="busy" aria-label="品牌名" />
+      </el-form-item>
+      <el-form-item label="同时显示">
+        <el-select v-model="coDisplayId" :loading="loadingPayers" :disabled="busy" style="width: 100%" aria-label="同时显示哪个商家的服饰">
+          <el-option label="不显示其他商家" :value="null" />
+          <el-option v-for="m in coDisplayOptions" :key="m.id" :label="m.merchant.brandName" :value="m.id" />
+        </el-select>
+        <p class="hint">这个商家的设备上同时显示所选商家的服饰（本商家的排前面），按设备时长扣，不另收钱。</p>
       </el-form-item>
       <el-form-item label="积分代付方">
         <el-select v-model="payerId" :loading="loadingPayers" :disabled="busy || sponsoring.length > 0" style="width: 100%"
