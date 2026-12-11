@@ -131,7 +131,10 @@ if [[ -d "\$stage/apps/server" && ! -L "\$stage/server" ]]; then
 fi
 
 # 先在临时目录完成依赖安装、权限设置与发布前备份，再原子移入 releases/，防止失败残余污染回滚列表
-(cd "\$stage/server" && npm ci --omit=dev --no-audit --no-fund)
+# better-sqlite3 的预编译包默认从 GitHub 下载，服务器连 GitHub 常超时，超时后退回现场编译又因系统 Python 3.6 太老失败；
+# 改从 npmmirror 下载同一个预编译包（可用环境变量覆盖）
+(cd "\$stage/server" && npm_config_better_sqlite3_binary_host="\${npm_config_better_sqlite3_binary_host:-https://registry.npmmirror.com/-/binary/better-sqlite3}" \
+  npm ci --omit=dev --no-audit --no-fund)
 chown -R root:root "\$stage"
 chmod -R u=rwX,go=rX "\$stage"
 
