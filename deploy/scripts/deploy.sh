@@ -14,6 +14,7 @@
 #   SERVICE       systemd 服务名，默认 shanshang
 #   KEEP_RELEASES 保留的版本数，默认 5
 #   SUDO          默认 sudo
+#   FORCE_ROLLBACK=1  确认风险后允许手动切回缺少已执行迁移的版本
 #
 # 服务器端流程：上传 → 解压到 releases/<版本> → npm ci --omit=dev → 备份数据库 →
 #   切换 current 软链 → 重启服务 → 健康检查（失败自动切回上一版本）。
@@ -67,21 +68,68 @@ health() {
   done
   return 1
 }
+
+last_backup() {
+  local marker="$1/pre-deploy-backup"
+  if [[ -s "$marker" ]]; then
+    local backup
+    IFS= read -r backup < "$marker"
+    if [[ -f "$backup" ]]; then
+      echo "发布前备份：$backup" >&2
+    else
+      echo "发布前备份已不在本机：$backup" >&2
+    fi
+  else
+    local candidate
+    candidate="$(find /var/backups/shanshang -maxdepth 1 -type f -name "shanshang-*.db.gz" -print 2>/dev/null | sort | tail -n 1 || true)"
+    echo "没有发布前备份记录。最近的数据库备份：${candidate:-未找到}" >&2
+  fi
+}
 '
+
+# 旧版本也可作为目标。通过 stdin 加载检查器，由目标发布目录解析 better-sqlite3。
+MIGRATION_TOOL="$(cat "$ROOT/apps/server/src/tools/migrationDiff.js")"
+read -r -d "" REMOTE_MIGRATIONS <<EOF || true
+migration_check() {
+  local release="\$1"
+  [[ -f /var/lib/shanshang/shanshang.db ]] || return 0
+  (cd "\$release/server" && runuser -u shanshang -- node --input-type=module - /var/lib/shanshang/shanshang.db src/migrations <<'MIGRATION_CHECK_JS'
+$MIGRATION_TOOL
+MIGRATION_CHECK_JS
+  )
+}
+EOF
 
 if [[ "$MODE" == "rollback" ]]; then
   if [[ -n "$TARGET" && ! "$TARGET" =~ ^[A-Za-z0-9._-]+$ ]]; then
     echo "版本号含非法字符：$TARGET" >&2
     exit 1
   fi
+  force=0
+  [[ "${FORCE_ROLLBACK:-0}" != 1 ]] || force=1
   echo "==> 回滚 $DEPLOY_HOST ${TARGET:-（上一版本）}"
-  "${SSH[@]}" "$SUDO env APP_ROOT='$APP_ROOT' SERVICE='$SERVICE' TARGET='$TARGET' bash -s" <<EOF
+  "${SSH[@]}" "$SUDO env APP_ROOT='$APP_ROOT' SERVICE='$SERVICE' TARGET='$TARGET' FORCE_ROLLBACK='$force' bash -s" <<EOF
 $REMOTE_LIB
+$REMOTE_MIGRATIONS
 cur="\$(basename "\$(readlink -f "\$APP_ROOT/current")")"
 if [[ -z "\$TARGET" ]]; then
   TARGET="\$(ls -1 "\$APP_ROOT/releases" | sort -V | awk -v c="\$cur" '\$0==c {exit} {prev=\$0} END {print prev}')"
 fi
 [[ -n "\$TARGET" && -d "\$APP_ROOT/releases/\$TARGET" ]] || { echo "找不到可回滚的版本：\$TARGET" >&2; exit 1; }
+migration_status=0
+migration_check "\$APP_ROOT/releases/\$TARGET" || migration_status=\$?
+if (( migration_status != 0 )); then
+  last_backup "\$APP_ROOT/releases/\$cur"
+  if (( migration_status != 2 )); then
+    echo "迁移检查未完成，停止回滚" >&2
+    exit 1
+  fi
+  if [[ "\$FORCE_ROLLBACK" != 1 ]]; then
+    echo "以上迁移已在数据库中应用，目标版本缺少对应文件。确认风险后可设置 FORCE_ROLLBACK=1" >&2
+    exit 1
+  fi
+  echo "FORCE_ROLLBACK=1：带迁移差异继续回滚" >&2
+fi
 echo "当前 \$cur → 切到 \$TARGET"
 switch_to "\$TARGET"
 health || { echo "回滚后健康检查失败，请 journalctl -u \$SERVICE 排查" >&2; exit 1; }
@@ -113,6 +161,7 @@ scp -P "$DEPLOY_PORT" -o BatchMode=yes "$PKG" "$DEPLOY_HOST:$REMOTE_TMP"
 echo "==> 服务器安装并切换"
 "${SSH[@]}" "$SUDO env APP_ROOT='$APP_ROOT' SERVICE='$SERVICE' KEEP='$KEEP_RELEASES' VERSION='$VERSION' PKG='$REMOTE_TMP' bash -s" <<EOF
 $REMOTE_LIB
+$REMOTE_MIGRATIONS
 tmp=""
 trap 'rm -rf "\$tmp" "\$PKG"' EXIT
 REL="\$APP_ROOT/releases/\$VERSION"
@@ -140,7 +189,9 @@ chmod -R u=rwX,go=rX "\$stage"
 
 # 发布前备份数据库（首次部署还没有库则跳过）
 if [[ -f /var/lib/shanshang/shanshang.db ]]; then
-  runuser -u shanshang -- env APP_DIR="\$stage/server" bash "\$stage/scripts/backup-db.sh"
+  backup_log="\$(runuser -u shanshang -- env APP_DIR="\$stage/server" bash "\$stage/scripts/backup-db.sh")"
+  printf '%s\n' "\$backup_log"
+  printf '%s\n' "\$backup_log" | sed -n 's/^.* 备份完成：//p' > "\$stage/pre-deploy-backup"
 fi
 
 mv "\$stage" "\$REL"
@@ -150,6 +201,10 @@ prev=""
 if ! switch_to "\$VERSION" || ! health; then
   echo "发布切换或健康检查失败" >&2
   if [[ -n "\$prev" ]]; then
+    if ! migration_check "\$APP_ROOT/releases/\$prev"; then
+      echo "自动回滚警告：存在迁移差异或检查失败" >&2
+      last_backup "\$REL"
+    fi
     echo "自动切回 \$prev" >&2
     switch_to "\$prev" && health || echo "回滚后健康检查异常，请立即排查 journalctl -u \$SERVICE" >&2
   else
