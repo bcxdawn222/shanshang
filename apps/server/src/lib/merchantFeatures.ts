@@ -4,17 +4,18 @@ import { HttpError } from './http.js';
 
 export type FeatureKey = 'train_basic' | 'train_pro' | 'train_max' | 'slot_expand' | 'stats_board' | 'data_hosting' | 'size_charts' | 'devices' | 'redeem' | 'home';
 /** page：开通后商家后台多出的页面；null 表示不加页面（只改规则或由平台代办） */
+// 价格先全部显示 ***（12-12 按要求）。实价（元/年）：基础训练包 199、Pro 399、Max 899、格位扩容 399、数据代管 399、数据看板 29；尺码表、设备管理、促销核销、账号概览为按需开通
 export const FEATURES: Record<FeatureKey, { label: string; price: string; desc: string; page: string | null }> = {
-  train_basic: { label: '基础训练包', price: '199 元/年', desc: '展示区共 59 套（男女童合计）。正常付费无订阅上传时长为30分钟以上，需要排队；订阅后，将视排队情况自动提前训练', page: null },
-  train_pro: { label: 'Pro 训练包', price: '399 元/年', desc: '展示区共 89 套（男女童合计）。订阅后，将视排队情况自动提前训练', page: null },
-  train_max: { label: 'Max 训练包', price: '899 元/年', desc: '展示区共 199 套（男女童合计）。上传后 1 分钟内上架', page: null },
-  slot_expand: { label: '展示格位扩容', price: '399 元/年', desc: '任一训练包再加 99 套展示格位。到期后已展示的服饰不动，新上传的自动进仓库', page: null },
-  data_hosting: { label: '后台数据代管', price: '399 元/年', desc: '由平台替你上传服饰、完成训练', page: null },
-  stats_board: { label: '经营数据看板', price: '29 元/年', desc: '点位级经营数据：曝光、试穿、拍照、核销、服饰排行', page: '/merchant/stats' },
-  size_charts: { label: '品牌尺码表', price: '', desc: '体态识别按你的尺码表给顾客推荐尺码', page: '/merchant/size-charts' },
-  devices: { label: '设备管理', price: '', desc: '远程重启、定时关机、每日休眠、待机视频', page: '/merchant/devices' },
-  redeem: { label: '促销核销', price: '', desc: '优惠券和顾客快照核销', page: '/merchant/redeem' },
-  home: { label: '账号概览', price: '', desc: '账号、格位、设备概况', page: '/merchant/home' },
+  train_basic: { label: '基础训练包', price: '*** 元/年', desc: '展示区共 59 套（男女童合计）。正常付费无订阅上传时长为30分钟以上，需要排队；订阅后，将视排队情况自动提前训练', page: null },
+  train_pro: { label: 'Pro 训练包', price: '*** 元/年', desc: '展示区共 89 套（男女童合计）。订阅后，将视排队情况自动提前训练', page: null },
+  train_max: { label: 'Max 训练包', price: '*** 元/年', desc: '展示区共 199 套（男女童合计）。上传后 1 分钟内上架', page: null },
+  slot_expand: { label: '展示格位扩容', price: '*** 元/年', desc: '任一训练包再加 99 套展示格位。到期后已展示的服饰不动，新上传的自动进仓库', page: null },
+  data_hosting: { label: '后台数据代管', price: '*** 元/年', desc: '由平台替你上传服饰、完成训练', page: null },
+  stats_board: { label: '经营数据看板', price: '*** 元/年', desc: '点位级经营数据：曝光、试穿、拍照、核销、服饰排行', page: '/merchant/stats' },
+  size_charts: { label: '品牌尺码表', price: '***', desc: '体态识别按你的尺码表给顾客推荐尺码', page: '/merchant/size-charts' },
+  devices: { label: '设备管理', price: '***', desc: '远程重启、定时关机、每日休眠、待机视频', page: '/merchant/devices' },
+  redeem: { label: '促销核销', price: '***', desc: '优惠券和顾客快照核销', page: '/merchant/redeem' },
+  home: { label: '账号概览', price: '***', desc: '账号、格位、设备概况', page: '/merchant/home' },
 };
 export const FEATURE_KEYS = Object.keys(FEATURES) as FeatureKey[];
 
