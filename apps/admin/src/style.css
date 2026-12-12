@@ -26,3 +26,7 @@ body,
   color: var(--el-text-color-secondary);
   font-size: 13px;
 }
+
+/* 带输入框的编辑表格：限制最大宽度，列宽按内容，不把几个字的输入框拉成一整条 */
+.el-table.table-fit { max-width: var(--table-fit-max, 960px); }
+.form-fit { max-width: var(--form-fit-max, 760px); }

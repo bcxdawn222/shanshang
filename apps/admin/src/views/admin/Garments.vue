@@ -136,6 +136,7 @@ import AdminGarmentDialog from '../../components/garments/AdminGarmentDialog.vue
 import { getDictionaries } from '../../merchandisingApi.ts';
 import { useListQuery } from '../../composables/useListQuery.js';
 import { fmtTime } from '../../store.js';
+import { idOrEmpty, remember } from '../../composables/useRemember';
 
 const GENDER = { female: '女', male: '男', kid: '童' };
 const SET_TYPE = { suit: '套装', single: '单品' };
@@ -151,11 +152,11 @@ const { keyword, filtered, emptyText } = useListQuery(
 );
 // ---------- 分门别类筛选 ----------
 const GENDER_TABS = { female: '女装', male: '男装', kid: '童装' };
-const genderTab = ref('');
-const merchantFilter = ref(null);
-const categoryFilter = ref(null);
+const genderTab = remember('admin.garments.gender', ref(''), ['', 'female', 'male', 'kid']);
+const merchantFilter = remember('admin.garments.merchant', ref(null), idOrEmpty);
+const categoryFilter = remember('admin.garments.category', ref(null), idOrEmpty);
 // 尺码表：'' 全部；missing 未挂；linked 已挂（没挂的衣服体态识别推荐不了尺码）
-const chartFilter = ref('');
+const chartFilter = remember('admin.garments.chart', ref(''), ['', 'missing', 'linked']);
 const hasChart = (g) => g.sizeChartId !== null && g.sizeChartId !== undefined;
 const chartCount = (linked) => filtered.value.filter((g) => hasChart(g) === linked).length;
 // 关键字过滤后，再按商家、品类、尺码表过滤；性别页签的数量基于这一步

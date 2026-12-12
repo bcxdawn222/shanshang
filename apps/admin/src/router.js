@@ -4,6 +4,7 @@ import { loadMe, store } from './store.js';
 import { adminOverseasRoutes, merchantOverseasRoutes } from './api/overseas';
 import { adminLocale, at, trNavTitle } from './i18n';
 import { allowedMerchantPages } from './api/features';
+import { saveRemembered } from './composables/useRemember';
 
 // hash 路由：nginx 不用配回退规则
 const routes = [
@@ -115,6 +116,11 @@ function updateTitle(to) {
   document.title = page ? `${page} - ${site}` : site;
 }
 router.afterEach(updateTitle);
+// 记住每个角色上次打开的页面（按账号），重新登录后回到这里
+router.afterEach((to) => {
+  const role = to.matched.find((r) => r.meta.role)?.meta.role;
+  if (role && store.account?.role === role) saveRemembered(`lastPage.${role}`, to.fullPath);
+});
 watch(adminLocale, () => updateTitle(router.currentRoute.value));
 
 // 发版后旧页面的懒加载 chunk 已被删除：整页刷新一次拿新版本（用 sessionStorage 防止死循环）

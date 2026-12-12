@@ -27,6 +27,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { api, bumpSessionEpoch } from '../api.js';
 import AuthFrame from '../components/AuthFrame.vue';
 import { loadMe, store } from '../store.js';
+import { loadRemembered } from '../composables/useRemember';
 
 const props = defineProps({ role: { type: String, required: true } });
 const isAdmin = computed(() => props.role === 'admin');
@@ -62,7 +63,11 @@ async function submit() {
     // 守卫带来的 redirect 只接受本角色的站内路径
     const redirect = route.query.redirect;
     const ok = typeof redirect === 'string' && redirect.startsWith(`/${props.role}/`);
-    router.replace(store.edition.uiMode === 'overseas' ? (isAdmin.value ? '/admin/merchants' : '/merchant/overseas/upload') : ok ? redirect : isAdmin.value ? '/admin' : '/merchant');
+    // 没有指定去哪：回到这个账号上次打开的页面（守卫会把没权限的页面转走）
+    const last = loadRemembered(`lastPage.${props.role}`);
+    const lastOk = typeof last === 'string' && last.startsWith(`/${props.role}/`) && !last.startsWith(`/${props.role}/login`);
+    router.replace(store.edition.uiMode === 'overseas' ? (isAdmin.value ? '/admin/merchants' : '/merchant/overseas/upload')
+      : ok ? redirect : lastOk ? last : isAdmin.value ? '/admin' : '/merchant');
   } catch (e) {
     error.value = e.message;
   } finally {

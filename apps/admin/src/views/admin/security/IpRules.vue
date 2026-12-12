@@ -99,10 +99,11 @@ import LoadError from '../../../components/LoadError.vue';
 import { parseClearResponse, parseDeleteResponse, parseProtectedIps, parseRuleResponse, parseRules,
   type CreateRule, type IpRule, type RuleKind, type RuleSource, type TimelineTarget, type UpdateRule } from './types';
 import { confirmAction, errorMessage, performAction, time, useSecurityResource } from './ui';
+import { remember } from '../../../composables/useRemember';
 
 const props = defineProps<{ kind: RuleKind }>();
 const emit = defineEmits<{ devices: []; timeline: [target: TimelineTarget] }>();
-const view = ref('rules'), source = ref<RuleSource | ''>(''), activeOnly = ref(true), page = ref(1);
+const view = remember('security.ipRules.view', ref('rules'), ['rules', 'protected']), source = ref<RuleSource | ''>(''), activeOnly = ref(true), page = ref(1);
 const saving = ref(false), protectedWarning = ref(false);
 const dialog = reactive<{
   open: boolean;

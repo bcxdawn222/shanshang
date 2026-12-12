@@ -20,16 +20,16 @@
           </el-radio-button>
         </el-radio-group>
 
-        <el-table v-loading="loading" :data="wheel[zodiac] ?? []" border empty-text="暂无格子">
+        <el-table v-loading="loading" :data="wheel[zodiac] ?? []" border empty-text="暂无格子" class="table-fit" style="--table-fit-max: 780px">
           <el-table-column label="#" width="50" align="center">
             <template #default="{ $index }">{{ $index + 1 }}</template>
           </el-table-column>
-          <el-table-column label="显示名称" min-width="160">
+          <el-table-column label="显示名称" width="180">
             <template #default="{ row }">
               <el-input v-model.trim="row.label" :maxlength="LABEL_MAX" placeholder="如：热情红" aria-label="显示名称" />
             </template>
           </el-table-column>
-          <el-table-column label="类型" width="140">
+          <el-table-column label="类型" width="130">
             <template #default="{ row }">
               <el-select v-model="row.kind" aria-label="类型" @change="row.value = ''">
                 <el-option label="幸运色" value="color" />
@@ -37,14 +37,14 @@
               </el-select>
             </template>
           </el-table-column>
-          <el-table-column label="匹配标签" min-width="160">
+          <el-table-column label="匹配标签" min-width="200">
             <template #default="{ row }">
               <el-select v-model="row.value" filterable placeholder="选择字典标签" aria-label="匹配标签">
                 <el-option v-for="n in dictNames[row.kind]" :key="n" :label="n" :value="n" />
               </el-select>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="150">
+          <el-table-column label="操作" width="190">
             <template #default="{ $index }">
               <el-button link :disabled="$index === 0" @click="move(wheel[zodiac], $index, -1)">上移</el-button>
               <el-button link :disabled="$index === wheel[zodiac].length - 1" @click="move(wheel[zodiac], $index, 1)">下移</el-button>
@@ -74,13 +74,13 @@
             <h3>{{ gText }}（{{ options[group].length }}/{{ OPTION_MAX }}）</h3>
             <el-button :disabled="options[group].length >= OPTION_MAX" @click="editOption(group, -1)">新增{{ gText }}</el-button>
           </div>
-          <el-table v-loading="loading" :data="options[group]" border empty-text="至少保留一项">
+          <el-table v-loading="loading" :data="options[group]" border empty-text="至少保留一项" class="table-fit" style="--table-fit-max: 900px">
             <el-table-column prop="key" label="标识" width="130" />
             <el-table-column prop="label" label="名称" width="120" />
             <el-table-column label="权重" min-width="300">
               <template #default="{ row }">{{ weightText(row) }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="200">
+            <el-table-column label="操作" width="230">
               <template #default="{ $index }">
                 <el-button link :disabled="$index === 0" @click="move(options[group], $index, -1)">上移</el-button>
                 <el-button link :disabled="$index === options[group].length - 1" @click="move(options[group], $index, 1)">下移</el-button>
@@ -134,16 +134,16 @@
 
           <div class="group">
             <h3>幸运色（{{ fortune.luckyColors.length }}/{{ LUCKY_COLOR_MAX }}）</h3>
-            <el-table :data="fortune.luckyColors" border empty-text="至少保留一项">
+            <el-table :data="fortune.luckyColors" border empty-text="至少保留一项" class="table-fit" style="--table-fit-max: 560px">
               <el-table-column label="#" width="50" align="center">
                 <template #default="{ $index }">{{ $index + 1 }}</template>
               </el-table-column>
-              <el-table-column label="显示名称" min-width="160">
+              <el-table-column label="显示名称" width="180">
                 <template #default="{ row }">
                   <el-input v-model="row.label" :maxlength="LABEL_MAX" placeholder="如：薄荷绿" aria-label="显示名称" />
                 </template>
               </el-table-column>
-              <el-table-column label="匹配主色" min-width="160">
+              <el-table-column label="匹配主色" min-width="200">
                 <template #default="{ row }">
                   <el-select v-model="row.color" filterable placeholder="选择字典主色" aria-label="匹配主色">
                     <el-option v-for="n in dictNames.color" :key="n" :label="n" :value="n" />
@@ -200,6 +200,7 @@ import { DEFAULT_FORTUNE_LIBRARY, DEFAULT_RECOMMEND_OPTIONS, DEFAULT_ZODIAC_WHEE
 import { api } from '../../api.js';
 import LoadError from '../../components/LoadError.vue';
 import { useDirtyGuard } from '../../composables/useDirtyGuard.js';
+import { remember } from '../../composables/useRemember';
 
 // 与服务端 lib/fun.js 的限制一致
 const WHEEL_MIN = 8;
@@ -224,7 +225,7 @@ const placeholderText = [...Object.entries(BUILTINS), ...Object.entries(SLOTS)].
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
 
-const tab = ref('wheel');
+const tab = remember('admin.fun.tab', ref('wheel'), ['wheel', 'options', 'fortune']);
 const zodiac = ref(ZODIACS[0].key);
 const loading = ref(false);
 const loaded = ref(false);
@@ -537,6 +538,7 @@ onMounted(load);
 }
 .list-block {
   margin-top: 12px;
+  max-width: 760px;
 }
 .list-title {
   margin-bottom: 8px;
@@ -553,6 +555,7 @@ onMounted(load);
   min-width: 0;
 }
 .words {
+  max-width: 760px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

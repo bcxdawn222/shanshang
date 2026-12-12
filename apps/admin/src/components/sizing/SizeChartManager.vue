@@ -96,7 +96,7 @@
         <span>{{ at('按品类配置主次维度权重与成衣平铺版型松量（cm），用于前端软打分匹配引擎。', 'Configure dimension weights and regular-fit garment ease (cm) per category for soft-scoring matching.') }}</span>
         <el-button :icon="Refresh" :loading="rulesLoading" @click="loadRules">{{ at('刷新规则', 'Refresh Rules') }}</el-button>
       </div>
-      <el-table :data="categoryRules" v-loading="rulesLoading" border stripe>
+      <el-table :data="categoryRules" v-loading="rulesLoading" border stripe class="table-fit" style="--table-fit-max: 900px">
         <el-table-column :label="at('品类', 'Category')" width="120">
           <template #default="{ row }">{{ trCategoryName(row.categoryName) }}</template>
         </el-table-column>
@@ -255,6 +255,7 @@ import {
   type UnitSystem,
 } from '../../../../../packages/shared/src/consumer.ts';
 import { dimToCanonical, dimToDisplay, dimUnitSuffix } from '../../../../../packages/shared/src/units.ts';
+import { remember } from '../../composables/useRemember';
 
 const props = defineProps<{ mode: 'admin' | 'merchant' }>();
 
@@ -295,7 +296,7 @@ const DIM_NAME_EN: Record<SizeDimKey, string> = {
   outseam: 'Outseam',
 };
 
-const activeTab = ref<'charts' | 'rules'>('charts');
+const activeTab = remember('sizing.tab', ref<'charts' | 'rules'>('charts'), ['charts', 'rules']);
 const items = ref<SizeChart[]>([]);
 const total = ref(0);
 const page = ref(1);

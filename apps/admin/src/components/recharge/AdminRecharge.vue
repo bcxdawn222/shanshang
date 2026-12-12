@@ -13,8 +13,8 @@
       <el-tab-pane label="充值订单" name="orders"><Orders admin :merchants="merchants" /></el-tab-pane>
       <el-tab-pane label="算力充值套餐" name="packages">
         <div class="actions"><span>39元 / 小时，60积分 / 小时</span><small>海外套餐可独立设置币种、金额与积分</small><el-button :icon="Plus" @click="addPackage">新增套餐</el-button></div>
-        <el-table :data="packages" border>
-          <el-table-column label="编号" min-width="160"><template #default="{ row }"><el-input v-model="row.id" maxlength="40" aria-label="充值套餐编号" /></template></el-table-column>
+        <el-table :data="packages" border class="table-fit" style="--table-fit-max: 1200px">
+          <el-table-column label="编号" width="150"><template #default="{ row }"><el-input v-model="row.id" maxlength="40" aria-label="充值套餐编号" /></template></el-table-column>
           <el-table-column label="名称" min-width="160"><template #default="{ row }"><el-input v-model="row.name" maxlength="80" aria-label="充值套餐名称" /></template></el-table-column>
           <el-table-column label="支付通道" width="170"><template #default="{ row }"><el-select :model-value="row.provider ?? 'wechat'" @update:model-value="setProvider(row, $event)"><el-option v-for="provider in providers" :key="provider" :value="provider" :label="providerLabel(provider)" /></el-select></template></el-table-column>
           <el-table-column label="币种" width="110"><template #default="{ row }"><el-input v-model="row.currency" placeholder="CNY" maxlength="3" /></template></el-table-column>
@@ -25,7 +25,7 @@
             <el-input-number v-else :model-value="row.pointsMilli / 1000" :min="0.001" :precision="3" aria-label="积分" @update:model-value="(points: number | undefined) => { if (points) row.pointsMilli = Math.round(points * 1000); }" />
           </template></el-table-column>
           <el-table-column label="启用" width="90"><template #default="{ row }"><el-switch v-model="row.enabled" aria-label="启用算力套餐" /></template></el-table-column>
-          <el-table-column label="操作" width="75"><template #default="{ $index }">
+          <el-table-column label="操作" width="80"><template #default="{ $index }">
             <el-tooltip content="删除套餐"><el-button :icon="Delete" circle aria-label="删除套餐" @click="packages.splice($index, 1)" /></el-tooltip>
           </template></el-table-column>
         </el-table>
@@ -71,10 +71,12 @@ import { assignedPlan, loadPackages, loadPlans, loadMerchants, paymentStatus, mo
 import Orders from './Orders.vue';
 import PlanEditor from './PlanEditor.vue';
 import { providerLabel, type PaymentProviderId } from '../../api/contracts';
+import { remember } from '../../composables/useRemember';
 const providers: PaymentProviderId[] = ['wechat', 'overseas_gateway', 'factory_qr', 'mock'];
 const locked = (pack: Package) => (pack.provider ?? 'wechat') === 'wechat' && (pack.currency ?? 'CNY') === 'CNY';
 function setProvider(pack: Package, provider: PaymentProviderId) { pack.provider = provider; if (!pack.currency) pack.currency = 'CNY'; }
-const tab = ref('orders'), family = ref('park'), error = ref(''), loading = ref(false), loaded = ref(false), saving = ref(false), reconciling = ref(false);
+const tab = remember('admin.recharge.tab', ref('orders'), ['orders', 'packages', 'plans']),
+  family = remember('admin.recharge.family', ref('park'), ['park', 'standard']), error = ref(''), loading = ref(false), loaded = ref(false), saving = ref(false), reconciling = ref(false);
 const payment = ref<PaymentStatus | null>(null), packages = ref<Package[]>([]), plans = ref<Plan[]>([]), merchants = ref<Merchant[]>([]);
 const editor = ref<InstanceType<typeof PlanEditor>>();
 const merchantId = ref<number | ''>(''), planId = ref(''), assigning = ref(false), readingAssignment = ref(false), assignmentLoaded = ref(false);

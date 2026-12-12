@@ -20,6 +20,7 @@ import DeviceUsagePanel from '../../components/DeviceUsagePanel.vue';
 import GarmentFunnelPanel from '../../components/GarmentFunnelPanel.vue';
 import SizingStatsPanel from '../../components/sizing/SizingStatsPanel.vue';
 import { at } from '../../i18n.ts';
+import { remember } from '../../composables/useRemember';
 
-const tab = ref('overview');
+const tab = remember('admin.stats.tab', ref('overview'), ['overview', 'garments', 'devices', 'sizing']);
 </script>

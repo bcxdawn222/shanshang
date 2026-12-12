@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, ref, unref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
+import { loadRemembered, saveRemembered } from './useRemember';
 
 // 按 'a.b.c' 取嵌套字段
 const pick = (row, path) => path.split('.').reduce((v, k) => (v == null ? v : v[k]), row);
@@ -32,13 +33,18 @@ export function useListQuery(rows, fields, filters = {}) {
     return { key, ref: r, values, def: r.value };
   });
 
-  // 从 URL 恢复
-  const q = route.query.q;
+  // 从 URL 恢复；URL 里一个参数都没有（从菜单点进来）时，恢复上次在本页的选择
+  const memo = `list:${path}`;
+  const fromUrl = typeof route.query.q === 'string' || entries.some((e) => typeof route.query[e.key] === 'string');
+  const saved = fromUrl ? null : loadRemembered(memo);
+  const source = saved && typeof saved === 'object' ? saved : route.query;
+  const q = source.q;
   const keyword = ref(typeof q === 'string' ? q : '');
   for (const { key, ref: r, values } of entries) {
-    const v = route.query[key];
+    const v = source[key];
     if (typeof v === 'string' && (!values || values.includes(v))) r.value = v;
   }
+  const restored = Boolean(saved && typeof saved === 'object');
 
   let focusTimer = null;
 
@@ -86,6 +92,13 @@ export function useListQuery(rows, fields, filters = {}) {
   });
   watch(() => entries.map((e) => e.ref.value), syncUrl);
   watch(() => route.query, applyFromRoute);
+  // 记住本页的筛选和搜索词（按账号）
+  watch([keyword, () => entries.map((e) => e.ref.value)], () => {
+    if (route.path !== path) return;
+    saveRemembered(memo, Object.fromEntries([['q', keyword.value.trim()], ...entries.map((e) => [e.key, String(e.ref.value ?? '')])]));
+  });
+  // 恢复了上次的选择：同步进 URL，刷新和分享链接都一致
+  if (restored) syncUrl();
   onBeforeUnmount(() => {
     clearTimeout(timer);
     clearTimeout(focusTimer);

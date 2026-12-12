@@ -121,6 +121,7 @@ import HourSettlementPanel from '../../components/hourly/HourSettlementPanel.vue
 import { fmtTime } from '../../store.js';
 import { exportCsv } from '../../composables/useCsvExport.js';
 import { hourStats, listHourDevices, setDemo, type BillingMode, type HourDevice, type HourStats } from '../../api/hourly';
+import { remember } from '../../composables/useRemember';
 
 const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 const yuan = (fen: number) => (fen / 100).toFixed(2);
@@ -129,7 +130,8 @@ const thisMonth = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-const tab = ref<'devices' | 'usage' | 'stats' | 'settlements' | 'profit'>('devices');
+const tab = remember('admin.hours.tab', ref<'devices' | 'usage' | 'stats' | 'settlements' | 'profit'>('devices'),
+  ['devices', 'usage', 'stats', 'settlements', 'profit']);
 const mode = ref<BillingMode>('hourly');
 
 const devices = ref<HourDevice[]>([]);
