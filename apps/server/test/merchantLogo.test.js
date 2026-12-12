@@ -31,13 +31,17 @@ test('商家标志：上传后账号信息带上，换新删旧，删除后为�
   assert.equal(first.statusCode, 200, first.body);
   const url1 = first.json().account.merchant.logoUrl;
   assert.match(url1, /^media\/merchant-logo\//);
+  const shown = await h.app.inject({ url: `/api/${url1}` });
+  assert.equal(shown.statusCode, 200, '新标志能打开');
+  assert.equal(shown.headers['content-type'], 'image/png');
   const me = (await h.app.inject({ url: '/api/auth/me', headers: { cookie: m.cookie } })).json();
   assert.equal(me.account.merchant.logoUrl, url1);
 
   const second = await upload(PNG);
   const url2 = second.json().account.merchant.logoUrl;
   assert.notEqual(url2, url1);
-  assert.equal((await h.app.inject({ url: `/${url1}` })).statusCode, 404, '旧图已删');
+  assert.equal((await h.app.inject({ url: `/api/${url1}` })).statusCode, 404, '换掉的旧图已删');
+  assert.equal((await h.app.inject({ url: `/api/${url2}` })).statusCode, 200, '换上的新图能打开');
 
   const removed = await h.app.inject({ method: 'DELETE', url: '/api/merchant/logo', headers: { cookie: m.cookie } });
   assert.equal(removed.statusCode, 200);

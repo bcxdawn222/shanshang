@@ -5,6 +5,7 @@ import { adminOverseasRoutes, merchantOverseasRoutes } from './api/overseas';
 import { adminLocale, at, trNavTitle } from './i18n';
 import { allowedMerchantPages } from './api/features';
 import { saveRemembered } from './composables/useRemember';
+import { mediaUrl } from './api.js';
 
 // hash 路由：nginx 不用配回退规则
 const routes = [
@@ -108,6 +109,8 @@ router.beforeEach(async (to) => {
 });
 
 // 浏览器标签页标题跟随页面
+// 1×1 透明图：商家没上传标志时的标签页图标
+const BLANK_ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 const GUEST_TITLE = { '/admin/login': '总后台登录', '/merchant/login': '商家登录', '/merchant/register': '商家注册' };
 function updateTitle(to) {
   const page = trNavTitle(to.meta.title || GUEST_TITLE[to.path]);
@@ -119,6 +122,12 @@ function updateTitle(to) {
     ? (a && (a.nickname || a.merchant?.brandName)) || at('AI智能试衣镜后台系统', 'AI Smart Fitting Mirror Console')
     : `${name} ${at('后台', 'Portal')}`;
   document.title = page ? `${page} - ${site}` : site;
+  // 标签页图标：国内商家这一侧用商家自己的标志，没上传就留空，不显示平台的 S 标志；总后台照旧
+  const icon = merchantSide ? mediaUrl(a?.merchant?.logoUrl) || BLANK_ICON : '/favicon.png';
+  for (const rel of ['icon', 'apple-touch-icon']) {
+    const el = document.querySelector(`link[rel="${rel}"]`);
+    if (el && el.getAttribute('href') !== icon) el.setAttribute('href', icon);
+  }
 }
 router.afterEach(updateTitle);
 // 记住每个角色上次打开的页面（按账号），重新登录后回到这里
@@ -126,8 +135,8 @@ router.afterEach((to) => {
   const role = to.matched.find((r) => r.meta.role)?.meta.role;
   if (role && store.account?.role === role) saveRemembered(`lastPage.${role}`, to.fullPath);
 });
-// 语言、平台名、商家显示名称变了都刷新标题
-watch([adminLocale, () => store.settings.platformName, () => store.account?.nickname, () => store.edition.uiMode],
+// 语言、平台名、商家显示名称、商家标志变了都刷新标题和图标
+watch([adminLocale, () => store.settings.platformName, () => store.account?.nickname, () => store.account?.merchant?.logoUrl, () => store.edition.uiMode],
   () => updateTitle(router.currentRoute.value));
 
 // 发版后旧页面的懒加载 chunk 已被删除：整页刷新一次拿新版本（用 sessionStorage 防止死循环）

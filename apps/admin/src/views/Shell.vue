@@ -78,7 +78,8 @@
         </template>
       </GlassNavbar>
       <el-main id="main" ref="mainRef" tabindex="-1" class="main">
-        <div v-if="!isAdmin && !isOverseas && settingsChild" class="settings-back">
+        <!-- 「设置」页只在完整菜单里有；功能收起时没有这个页，不显示返回按钮 -->
+        <div v-if="!isAdmin && !isOverseas && !merchantPages && settingsChild" class="settings-back">
           <el-button link :icon="ArrowLeft" @click="router.push('/merchant/settings')">{{ at('返回设置', 'Back to Settings') }}</el-button>
           <span>{{ trNavTitle(route.meta.title) }}</span>
         </div>
