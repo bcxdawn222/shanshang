@@ -78,7 +78,7 @@ cp -R packages/shared/src "$PKG/packages/shared/src"
 ln -s apps/server "$PKG/server"
 cp -R apps/admin/dist "$PKG/admin"
 cp -R apps/device/dist "$PKG/device"
-cp deploy/scripts/backup-db.sh "$PKG/scripts/"
+cp deploy/scripts/backup-db.sh deploy/scripts/offsite-sync.sh "$PKG/scripts/"
 
 # 防呆：包里不应出现 .env 或数据库文件
 if find "$PKG" \( -name '.env' -o -name '.env.*' -o -name '*.db' -o -name '*.db-wal' -o -name '*.db-shm' \) | grep -q .; then
