@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 import { HttpError } from './http.js';
 import { detectImage, detectVideo } from './images.js';
 
+const DISK_RESERVE_BYTES = 1024n ** 3n;
 const bad = (message) => new HttpError(400, 'BAD_REQUEST', message);
 
 /** 丢弃不需要的文件分段 */
@@ -17,7 +18,7 @@ async function drain(stream) {
  * 超出对应类型上限时立即中止并清理半截文件。
  */
 export async function saveMediaUpload(part, storage, limits, { emptyMessage = '请选择素材文件', unsupportedMessage } = {}) {
-  const it = part.file[Symbol.asyncIterator]();
+  const it = part.file.iterator({ destroyOnReturn: false });
   let head = Buffer.alloc(0);
   let ended = false;
   while (head.length < 12) {
@@ -34,17 +35,26 @@ export async function saveMediaUpload(part, storage, limits, { emptyMessage = '�
   if (media) type = 'image';
   else if ((media = detectVideo(head))) type = 'video';
   if (!type || !media) {
-    await it.return?.();
+    await it.return();
+    part.file.resume();
     throw new HttpError(400, 'UNSUPPORTED_MEDIA', unsupportedMessage ?? '只支持 MP4、WebM 视频和 JPG、PNG、WebP 图片');
   }
   const max = limits[type];
   const tooLarge = () =>
     new HttpError(413, 'FILE_TOO_LARGE', type === 'video' ? '视频文件过大' : '图片不能超过 10MB');
-  let size = 0;
+  if (head.length > max) {
+    await it.return();
+    part.file.resume();
+    throw tooLarge();
+  }
+  if (await storage.availableBytes() <= BigInt(max) + DISK_RESERVE_BYTES) {
+    await it.return();
+    part.file.resume();
+    throw new HttpError(507, 'AD_STORAGE_LOW', '磁盘空间不足，无法上传广告素材 / Insufficient disk space to upload ad media');
+  }
+  let size = head.length;
   async function* body() {
     try {
-      size += head.length;
-      if (size > max) throw tooLarge();
       yield head;
       while (!ended) {
         const r = await it.next();
@@ -56,7 +66,8 @@ export async function saveMediaUpload(part, storage, limits, { emptyMessage = '�
       }
       if (part.file.truncated) throw tooLarge();
     } finally {
-      await it.return?.();
+      await it.return();
+      part.file.resume();
     }
   }
   const key = await storage.putStream('ads', Readable.from(body()), media.ext);

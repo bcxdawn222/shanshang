@@ -17,6 +17,11 @@ export function createLocalStorage(rootDir) {
   const newKey = (dir, ext) => `${dir}/${randomBytes(12).toString('hex')}.${ext}`;
 
   return {
+    async availableBytes() {
+      await fs.promises.mkdir(rootDir, { recursive: true });
+      const { bavail, bsize } = await fs.promises.statfs(rootDir, { bigint: true });
+      return bavail * bsize;
+    },
     async put(dir, buffer, ext) {
       const key = newKey(dir, ext);
       const full = resolve(key);

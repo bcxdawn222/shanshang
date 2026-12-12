@@ -23,7 +23,7 @@
         >
           批量删除{{ selectedIds.length ? `（${selectedIds.length}）` : '' }}
         </el-button>
-        <el-button type="primary" :icon="Plus" @click="openUpload">上传素材</el-button>
+        <el-button type="primary" :icon="Plus" :disabled="!uploadLimits" @click="openUpload">{{ at('上传素材', 'Upload media') }}</el-button>
       </div>
     </div>
 
@@ -171,6 +171,10 @@
               :disabled="uploadDialog.uploading"
               @change="onFile"
             />
+            <div v-if="uploadLimits" class="muted">
+              {{ at(`图片上限 ${formatAdLimit(uploadLimits.image)}，视频上限 ${formatAdLimit(uploadLimits.video)}`,
+                `Image limit: ${formatAdLimit(uploadLimits.image)} · Video limit: ${formatAdLimit(uploadLimits.video)}`) }}
+            </div>
             <div v-if="uploadForm.file" class="muted">
               {{ TYPE_TEXT[uploadForm.type] }} · {{ fmtSize(uploadForm.file.size) }}
             </div>
@@ -281,6 +285,8 @@ import { Plus, Search } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus';
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { api, apiUpload, mediaUrl } from '../../api.js';
+import { at } from '../../i18n';
+import { adFileTooLarge, adUploadError, formatAdLimit, readAdUploadLimits } from '../../api/adUpload';
 import LoadError from '../../components/LoadError.vue';
 import { useListQuery } from '../../composables/useListQuery.js';
 import { fmtTime } from '../../store.js';
@@ -289,7 +295,7 @@ import { isCharacterFloatingAd, isRecord, type CharacterFloatingAd } from '../..
 const TYPE_TEXT: Record<string, string> = { image: '图片', video: '视频' };
 const MB = 1024 * 1024;
 const RULES = {
-  image: { mimes: ['image/jpeg', 'image/png', 'image/webp'], exts: ['jpg', 'jpeg', 'png', 'webp'], max: 10 * MB, maxText: '10MB' },
+  image: { mimes: ['image/jpeg', 'image/png', 'image/webp'], exts: ['jpg', 'jpeg', 'png', 'webp'] },
   video: { mimes: ['video/mp4', 'video/webm'], exts: ['mp4', 'webm'] },
 } as const;
 const ACCEPT = [...RULES.image.mimes, ...RULES.video.mimes].join(',');
@@ -297,6 +303,7 @@ const ACCEPT = [...RULES.image.mimes, ...RULES.video.mimes].join(',');
 const items = ref<CharacterFloatingAd[]>([]);
 const { keyword, filtered, emptyText } = useListQuery(items, ['name', (r: CharacterFloatingAd) => TYPE_TEXT[r.type] || r.type]);
 const loading = ref(false);
+const uploadLimits = ref<ReturnType<typeof readAdUploadLimits> | null>(null);
 const loadError = ref('');
 const togglingIds = ref<number[]>([]);
 const removingId = ref<number | null>(null);
@@ -335,6 +342,7 @@ async function load() {
     if (!isRecord(res) || !Array.isArray(res.items) || !res.items.every(isCharacterFloatingAd)) {
       throw new Error('接口返回格式不正确');
     }
+    uploadLimits.value = readAdUploadLimits(res.uploadLimits);
     items.value = res.items;
     selectedIds.value = [];
     tableRef.value?.clearSelection();
@@ -459,10 +467,10 @@ function onFile(e: Event) {
     const type = detectType(file);
     if (!type) {
       input.value = '';
-      ElMessage.warning('仅支持图片 JPG / PNG / WebP，视频 MP4 / WebM');
-    } else if (type === 'image' && file.size > RULES.image.max) {
+      ElMessage.warning(at('仅支持图片 JPG / PNG / WebP，视频 MP4 / WebM', 'Use JPG, PNG, WebP, MP4, or WebM files'));
+    } else if (uploadLimits.value && file.size > uploadLimits.value[type]) {
       input.value = '';
-      ElMessage.warning(`图片不能超过 ${RULES.image.maxText}`);
+      ElMessage.warning(adFileTooLarge(type, uploadLimits.value[type]));
     } else {
       uploadForm.file = file;
       uploadForm.type = type;
@@ -519,8 +527,8 @@ async function submitUpload() {
     uploaded = true;
   } catch (e: unknown) {
     const code = isRecord(e) && typeof e.code === 'string' ? e.code : '';
-    if (code === 'ABORTED') ElMessage.info(msg(e));
-    else ElMessage.error(msg(e));
+    if (code === 'ABORTED') ElMessage.info(adUploadError(e));
+    else ElMessage.error(adUploadError(e));
     if (controller === myController) uploadDialog.progress = 0;
   } finally {
     if (controller === myController) {
@@ -529,7 +537,7 @@ async function submitUpload() {
     }
   }
   if (uploaded) {
-    ElMessage.success('上传成功');
+    ElMessage.success(at('上传成功', 'Upload complete'));
     uploadDialog.open = false;
     await load();
   }

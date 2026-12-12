@@ -97,6 +97,7 @@ export default async function adminAdsRoutes(app, { ctx }) {
   // ---------- 素材 ----------
 
   app.get('/admin/ads/assets', async () => ({
+    uploadLimits,
     items: db.prepare('SELECT * FROM ad_asset ORDER BY created_at DESC, id DESC LIMIT 1000').all().map(assetView),
   }));
 

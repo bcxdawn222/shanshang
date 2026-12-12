@@ -67,7 +67,6 @@ import { FEATURES, canUse, gatedFeature } from './lib/merchantFeatures.ts';
 // 服饰图单张上限
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 // 广告视频不限大小；其他上传仍按 10MB。
-export const MAX_VIDEO_BYTES = Infinity;
 
 /**
  * 组装应用。db、fetch、时钟都从外面注入，测试时用内存库、假 Xmax 和可拨动的时钟。
@@ -81,7 +80,7 @@ export async function buildApp({
   now = Date.now,
   logger = false,
   // 测试可注入有限上限，验证截断与半截文件清理。
-  uploadLimits = { image: MAX_IMAGE_BYTES, video: MAX_VIDEO_BYTES },
+  uploadLimits = { image: MAX_IMAGE_BYTES, video: config.adVideoMaxBytes },
 }) {
   // removeAdditional=false：多余字段直接 400，而不是被悄悄删掉（例如商家试图改品牌名）
   const app = Fastify({

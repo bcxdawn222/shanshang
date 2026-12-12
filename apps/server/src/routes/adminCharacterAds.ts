@@ -141,6 +141,7 @@ export default async function adminCharacterAdsRoutes(app: FastifyInstance, { ct
     });
 
   app.get('/admin/character-ads', async () => ({
+    uploadLimits,
     items: db
       .prepare<CharacterFloatingAdRow>('SELECT * FROM character_floating_ad ORDER BY sort ASC, id DESC LIMIT 200')
       .all()

@@ -13,7 +13,7 @@
         />
         <el-button @click="load">刷新</el-button>
         <el-button :icon="Link" @click="linksOpen = true">添加视频链接</el-button>
-        <el-button type="primary" @click="openUpload">上传素材</el-button>
+        <el-button type="primary" :disabled="!uploadLimits" @click="openUpload">{{ at('上传素材', 'Upload media') }}</el-button>
       </div>
     </div>
 
@@ -71,6 +71,10 @@
               :disabled="dialog.uploading"
               @change="onFile"
             />
+            <div v-if="uploadLimits" class="muted">
+              {{ at(`图片上限 ${formatAdLimit(uploadLimits.image)}，视频上限 ${formatAdLimit(uploadLimits.video)}`,
+                `Image limit: ${formatAdLimit(uploadLimits.image)} · Video limit: ${formatAdLimit(uploadLimits.video)}`) }}
+            </div>
             <div v-if="form.file" class="muted">{{ TYPE_TEXT[form.type] }} · {{ fmtSize(form.file.size) }}</div>
             <img v-if="preview && form.type === 'image'" :src="preview" alt="预览" class="preview" loading="lazy" decoding="async" />
             <video v-else-if="preview" :src="preview" controls muted class="preview" aria-label="视频预览" />
@@ -95,6 +99,8 @@ import { Link, Search } from '@element-plus/icons-vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { api, apiUpload, mediaUrl } from '../../api.js';
+import { at } from '../../i18n';
+import { adFileTooLarge, adUploadError, formatAdLimit, readAdUploadLimits } from '../../api/adUpload';
 import LoadError from '../../components/LoadError.vue';
 import VideoLinksDialog from '../../components/ads/VideoLinksDialog.vue';
 import { useListQuery } from '../../composables/useListQuery.js';
@@ -104,7 +110,7 @@ const TYPE_TEXT = { image: '图片', video: '视频' };
 const MB = 1024 * 1024;
 // 前端校验口径（接口约定 Phase 4 §1），服务端仍会按文件头再校验
 const RULES = {
-  image: { mimes: ['image/jpeg', 'image/png', 'image/webp'], exts: ['jpg', 'jpeg', 'png', 'webp'], max: 10 * MB, maxText: '10MB' },
+  image: { mimes: ['image/jpeg', 'image/png', 'image/webp'], exts: ['jpg', 'jpeg', 'png', 'webp'] },
   video: { mimes: ['video/mp4', 'video/webm'], exts: ['mp4', 'webm'] },
 };
 const ACCEPT = [...RULES.image.mimes, ...RULES.video.mimes].join(',');
@@ -114,6 +120,7 @@ const linksOpen = ref(false);
 // 本地搜索；关键字同步到 URL
 const { keyword, filtered, emptyText } = useListQuery(items, ['name', (r) => TYPE_TEXT[r.type]]);
 const loading = ref(false);
+const uploadLimits = ref(null);
 const removingId = ref(null);
 // 列表加载失败的原因；非空时表格位置显示 LoadError
 const loadError = ref('');
@@ -131,6 +138,7 @@ async function load() {
   try {
     const res = await api('admin/ads/assets');
     if (seq !== loadSeq) return;
+    uploadLimits.value = readAdUploadLimits(res.uploadLimits);
     items.value = res.items;
     loadError.value = '';
   } catch (e) {
@@ -191,10 +199,10 @@ function onFile(e) {
     const type = detectType(file);
     if (!type) {
       e.target.value = '';
-      ElMessage.warning('仅支持图片 JPG / PNG / WebP，视频 MP4 / WebM');
-    } else if (type === 'image' && file.size > RULES.image.max) {
+      ElMessage.warning(at('仅支持图片 JPG / PNG / WebP，视频 MP4 / WebM', 'Use JPG, PNG, WebP, MP4, or WebM files'));
+    } else if (uploadLimits.value && file.size > uploadLimits.value[type]) {
       e.target.value = '';
-      ElMessage.warning(`图片不能超过 ${RULES.image.maxText}`);
+      ElMessage.warning(adFileTooLarge(type, uploadLimits.value[type]));
     } else {
       form.file = file;
       form.type = type;
@@ -249,8 +257,8 @@ async function submit() {
     });
     uploaded = true;
   } catch (e) {
-    if (e.code === 'ABORTED') ElMessage.info(e.message);
-    else ElMessage.error(e.message);
+    if (e.code === 'ABORTED') ElMessage.info(adUploadError(e));
+    else ElMessage.error(adUploadError(e));
     if (controller === myController) dialog.progress = 0;
   } finally {
     if (controller === myController) {
@@ -259,7 +267,7 @@ async function submit() {
     }
   }
   if (uploaded) {
-    ElMessage.success('上传成功');
+    ElMessage.success(at('上传成功', 'Upload complete'));
     dialog.open = false;
     await load();
   }

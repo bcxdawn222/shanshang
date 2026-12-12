@@ -12,6 +12,11 @@ export function loadConfig(env = process.env) {
   if (env.NODE_ENV === 'production' && paymentMockEnabled) {
     throw new Error('PAYMENT_MOCK_ENABLED=1 is not allowed in production');
   }
+  const adVideoLimit = env.AD_VIDEO_MAX_BYTES ?? '2147483648';
+  const adVideoMaxBytes = Number(adVideoLimit);
+  if (!/^\d+$/.test(adVideoLimit) || !Number.isSafeInteger(adVideoMaxBytes) || adVideoMaxBytes <= 0) {
+    throw new Error('AD_VIDEO_MAX_BYTES 必须为正整数');
+  }
   const dataDir = path.resolve(env.DATA_DIR || 'data');
   const characterInviteCode = env.CONSUMER_CHARACTER_INVITE_CODE || '';
   if (characterInviteCode && !/^[a-zA-Z0-9_-]{8,64}$/.test(characterInviteCode))
@@ -104,6 +109,7 @@ export function loadConfig(env = process.env) {
     host: env.HOST || '127.0.0.1',
     port: int(env.PORT, 8300),
     dataDir,
+    adVideoMaxBytes,
     adminUiMode: env.ADMIN_UI_MODE === 'overseas' ? 'overseas' : 'domestic',
     adminPortalUrl: (env.ADMIN_PORTAL_URL || '').trim(),
     paymentMockEnabled,
