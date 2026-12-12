@@ -5,6 +5,7 @@ import { detectImage } from '../lib/images.js';
 import { getSiteExtras, updateSiteExtras } from '../lib/siteExtras.js';
 import { deviceUsageWorkbook, queryDeviceUsage, queryStats, resolveRange, sendWorkbook, statsWorkbook } from '../lib/stats.js';
 import { likeParam, readImage } from '../lib/routeHelpers.js';
+import { funnelWorkbook, garmentFunnel } from '../merchandising/garmentFunnel.ts';
 import { feedbackView } from './merchantStats.js';
 
 export { likeParam, readImage };
@@ -106,6 +107,17 @@ export default async function adminStatsRoutes(app, { ctx }) {
     const { merchantId = null, deviceId = null } = request.query;
     return queryDeviceUsage(db, { from: range.from, to: range.to, merchantId, deviceId });
   };
+
+  // 服饰排行：全平台或按商家（merchantId）；口径同商家端
+  const funnel = (request) => {
+    const { from, to } = resolveRange(request.query, now());
+    return garmentFunnel(db, { from, to, merchantId: request.query.merchantId ?? null, now: now() });
+  };
+  app.get('/admin/stats/garments', { schema: { querystring: statsQuery } }, async (request) => funnel(request));
+  app.get('/admin/stats/garments/export', { schema: { querystring: statsQuery } }, async (request, reply) => {
+    const report = funnel(request);
+    return sendWorkbook(reply, funnelWorkbook(report, true), `服饰排行_${report.range.from}_${report.range.to}.xls`);
+  });
 
   app.get('/admin/stats/devices', { schema: { querystring: statsQuery } }, async (request) => deviceUsage(request));
 

@@ -10,12 +10,13 @@ import LoadError from '../../components/LoadError.vue';
 import SubscriptionPanel from '../../components/subscriptions/SubscriptionPanel.vue';
 import SizingStatsPanel from '../../components/sizing/SizingStatsPanel.vue';
 import DeviceUsagePanel from '../../components/DeviceUsagePanel.vue';
+import GarmentFunnelPanel from '../../components/GarmentFunnelPanel.vue';
 import { at } from '../../i18n.ts';
 
 const router = useRouter();
 const route = useRoute();
 const view = computed({
-  get: () => (['subscription', 'sizing', 'devices'].includes(String(route.query.view)) ? String(route.query.view) : 'categories'),
+  get: () => (['subscription', 'sizing', 'devices', 'garments'].includes(String(route.query.view)) ? String(route.query.view) : 'categories'),
   set: value => { void router.replace({ query: { ...route.query, view: value } }); },
 });
 const day = (offset: number) => new Date(Date.now() + 8 * 3600000 - offset * 86400000).toISOString().slice(0, 10);
@@ -57,10 +58,11 @@ onMounted(() => {
 <template>
   <div class="category-stats">
     <el-tabs v-model="view" class="stats-views" :aria-label="at('统计视图', 'Analytics Views')">
-      <el-tab-pane :label="at('分类统计', 'Categories')" name="categories" /><el-tab-pane :label="at('设备使用', 'Device Usage')" name="devices" /><el-tab-pane :label="at('订阅效果', 'Subscriptions')" name="subscription" /><el-tab-pane :label="at('尺码需求分布', 'Size Demand')" name="sizing" />
+      <el-tab-pane :label="at('分类统计', 'Categories')" name="categories" /><el-tab-pane :label="at('服饰排行', 'Garment Ranking')" name="garments" /><el-tab-pane :label="at('设备使用', 'Device Usage')" name="devices" /><el-tab-pane :label="at('订阅效果', 'Subscriptions')" name="subscription" /><el-tab-pane :label="at('尺码需求分布', 'Size Demand')" name="sizing" />
     </el-tabs>
     <SubscriptionPanel v-if="view === 'subscription'" />
     <DeviceUsagePanel v-else-if="view === 'devices'" />
+    <GarmentFunnelPanel v-else-if="view === 'garments'" />
     <SizingStatsPanel v-else-if="view === 'sizing'" mode="merchant" />
     <template v-else>
     <div class="report-toolbar">

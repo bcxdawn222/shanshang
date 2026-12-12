@@ -7,6 +7,7 @@ import { deviceUsageWorkbook, queryDeviceUsage, queryStats, resolveRange, sendWo
 // 与 adminStats.js 互相引用；likeParam 只在请求时调用，循环导入无碍
 import { likeParam } from './adminStats.js';
 import { categoryReport, categoryWorkbook } from '../merchandising/analytics.ts';
+import { funnelWorkbook, garmentFunnel } from '../merchandising/garmentFunnel.ts';
 
 const day = { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' };
 const rangeQuery = {
@@ -66,6 +67,16 @@ export default async function merchantStatsRoutes(app, { ctx }) {
   app.get('/merchant/stats/categories/export', { ...approved, schema: { querystring: rangeQuery } }, async (request, reply) => {
     const { from, to } = resolveRange(request.query, now());
     return sendWorkbook(reply, categoryWorkbook(categoryReport(db, request.account.id, from, to)), `分类统计_${from}_${to}.xls`);
+  });
+  // 服饰排行：每件衣服的曝光 → 点击 → 试穿 → 拍照 → 核销，标出该换的款
+  const funnel = (request) => {
+    const { from, to } = resolveRange(request.query, now());
+    return garmentFunnel(db, { from, to, merchantId: request.account.id, now: now() });
+  };
+  app.get('/merchant/stats/garments', { ...approved, schema: { querystring: rangeQuery } }, async (request) => funnel(request));
+  app.get('/merchant/stats/garments/export', { ...approved, schema: { querystring: rangeQuery } }, async (request, reply) => {
+    const report = funnel(request);
+    return sendWorkbook(reply, funnelWorkbook(report, false), `服饰排行_${report.range.from}_${report.range.to}.xls`);
   });
 
   app.get('/merchant/stats/export', { ...approved, schema: { querystring: rangeQuery } }, async (request, reply) => {
