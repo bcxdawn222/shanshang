@@ -111,12 +111,12 @@ router.beforeEach(async (to) => {
 const GUEST_TITLE = { '/admin/login': '总后台登录', '/merchant/login': '商家登录', '/merchant/register': '商家注册' };
 function updateTitle(to) {
   const page = trNavTitle(to.meta.title || GUEST_TITLE[to.path]);
-  // 国内商家这一侧不出现平台名：登录后用商家的显示名称，没登录用「AI试衣镜」
+  // 国内商家这一侧不出现平台名：登录后用商家的显示名称，没登录用系统名称「AI智能试衣镜后台系统」
   const merchantSide = store.edition.uiMode !== 'overseas' && to.path.startsWith('/merchant');
   const a = store.account?.role === 'merchant' ? store.account : null;
   const name = store.edition.uiMode === 'overseas' && store.settings.platformName === '闪裳Live' ? at('闪裳Live', 'Shanshang Live') : store.settings.platformName;
   const site = merchantSide
-    ? (a && (a.nickname || a.merchant?.brandName)) || at('AI试衣镜', 'AI Fitting Mirror')
+    ? (a && (a.nickname || a.merchant?.brandName)) || at('AI智能试衣镜后台系统', 'AI Smart Fitting Mirror Console')
     : `${name} ${at('后台', 'Portal')}`;
   document.title = page ? `${page} - ${site}` : site;
 }

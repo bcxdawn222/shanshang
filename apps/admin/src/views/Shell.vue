@@ -4,8 +4,8 @@
     <a href="#main" class="skip-link" @click.prevent="focusMain">{{ at('跳到主内容', 'Skip to main content') }}</a>
     <el-aside :width="isAdmin ? '200px' : '240px'" class="aside">
       <Brand class="aside-brand" />
-      <div class="role" :class="{ 'no-logo': !brandHasLogo }">
-        {{ isAdmin ? at('总后台', 'Admin Console') : at('商家后台', 'Merchant Portal') }}{{ isBuyout ? at(' · 买断款', ' · Buyout') : '' }}
+      <div class="role">
+        {{ isAdmin ? at('总后台', 'Admin Console') : isOverseas ? at('商家后台', 'Merchant Portal') : at('AI智能试衣镜后台系统', 'AI Smart Fitting Mirror Console') }}{{ isBuyout ? at(' · 买断款', ' · Buyout') : '' }}
       </div>
       <!-- 相关栏目合并成分组，点开再选二级功能；当前页所在分组默认展开 -->
       <el-menu :default-active="activeMenu" :default-openeds="openeds" router class="menu">
@@ -89,7 +89,7 @@
     <el-drawer v-if="isMobile" v-model="drawerOpen" append-to-body direction="ltr" size="240px" :title="at('菜单', 'Menu')" class="nav-drawer">
       <div id="mobile-nav">
         <Brand class="aside-brand" />
-        <div class="role" :class="{ 'no-logo': !brandHasLogo }">{{ isAdmin ? at('总后台', 'Admin Console') : at('商家后台', 'Merchant Portal') }}{{ isBuyout ? at(' · 买断款', ' · Buyout') : '' }}</div>
+        <div class="role">{{ isAdmin ? at('总后台', 'Admin Console') : isOverseas ? at('商家后台', 'Merchant Portal') : at('AI智能试衣镜后台系统', 'AI Smart Fitting Mirror Console') }}{{ isBuyout ? at(' · 买断款', ' · Buyout') : '' }}</div>
         <el-menu :default-active="activeMenu" :default-openeds="openeds" router class="menu">
           <template v-for="m in menus" :key="m.path || m.title">
             <el-sub-menu v-if="m.children" :index="m.title">
@@ -153,8 +153,6 @@ const accountName = computed(() => {
   const name = store.account?.nickname || store.account?.username;
   return overseasCopy.value && isAdmin.value && name === '超级管理员' ? at('超级管理员', 'Administrator') : name;
 });
-// 国内商家没上传标志时，侧栏「商家后台」那行不再按标志宽度缩进
-const brandHasLogo = computed(() => isAdmin.value || isOverseas.value || Boolean(store.account?.merchant?.logoUrl));
 useLowPointsJump(() => store.account?.role === 'merchant', () => store.edition.uiMode);
 // 总后台：算力账户余额低于阈值时弹窗；海外版菜单里没有积分管理页，只提示不跳转
 useComputeBalanceAlert(() => store.account?.role === 'admin', () => !isOverseas.value);
@@ -345,9 +343,7 @@ async function switchRole() {
 .role {
   margin: 0 8px 8px;
   padding: 0 6px 12px 48px;
-}
-.role.no-logo {
-  padding-left: 8px;
+  overflow-wrap: anywhere;
   font-size: 12px;
   color: var(--el-text-color-secondary);
   border-bottom: 1px solid var(--glass-hairline);

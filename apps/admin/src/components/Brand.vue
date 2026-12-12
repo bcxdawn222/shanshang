@@ -1,7 +1,7 @@
 <template>
   <div class="brand">
     <!-- 总后台 / 海外版：平台标志和平台名（ACC-05，未配置 logoUrl 时用默认 S 图标 public/logo.png）
-         国内商家后台：商家自己的标志和显示名称，没上传标志就只显示名称；商家登录 / 注册页显示「AI试衣镜」 -->
+         国内商家后台：商家自己的标志和显示名称，没上传标志就只显示名称；商家登录 / 注册页还没有商家的牌子，显示系统名称「AI智能试衣镜后台系统」 -->
     <img v-if="logo" :src="logo" alt="" class="logo" />
     <span class="name" :title="name">{{ name }}</span>
   </div>
@@ -31,7 +31,7 @@ const logo = computed(() =>
 const name = computed(() => {
   if (merchantSide.value) {
     const a = store.account;
-    return a ? a.nickname || a.merchant?.brandName || a.username : at('AI试衣镜', 'AI Fitting Mirror');
+    return a ? a.nickname || a.merchant?.brandName || a.username : at('AI智能试衣镜后台系统', 'AI Smart Fitting Mirror Console');
   }
   return (store.edition.uiMode === 'overseas' || route.path === '/admin/overseas-settings') && store.settings.platformName === '闪裳Live'
     ? at('闪裳Live', 'Shanshang Live')
