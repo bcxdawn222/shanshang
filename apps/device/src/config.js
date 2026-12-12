@@ -232,3 +232,25 @@ export function saveIdleAdSettings(deviceCode, value) {
   }
   localStorage.setItem(`shanshang.idle-ads.v1.${deviceCode}`, JSON.stringify(value));
 }
+
+/**
+ * 后台下发的待机视频设置（心跳 idleAd）。后台每保存一次 updatedAt 就变，变了才覆盖本机；
+ * 之后现场在维护设置里改的照样生效，直到后台再改（谁后改听谁的）。返回是否写入了本机。
+ * @param {string} deviceCode
+ * @param {unknown} server
+ */
+export function applyServerIdleAd(deviceCode, server) {
+  if (!deviceCode || !server || typeof server !== 'object') return false;
+  const { enabled, seconds, volume, updatedAt } = /** @type {Record<string, unknown>} */ (server);
+  if (typeof enabled !== 'boolean' || typeof updatedAt !== 'number' || !Number.isFinite(updatedAt)) return false;
+  const key = `shanshang.idle-ads.server-at.v1.${deviceCode}`;
+  if (localStorage.getItem(key) === String(updatedAt)) return false;
+  try {
+    saveIdleAdSettings(deviceCode, { enabled, seconds: Number(seconds), volume: Number(volume) });
+  } catch (error) {
+    console.warn('[config] 后台下发的待机设置无效，已忽略', error);
+    return false;
+  }
+  localStorage.setItem(key, String(updatedAt));
+  return true;
+}

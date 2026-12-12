@@ -13,6 +13,7 @@ import { billingModeForDevice, billingOptions } from '../lib/deviceHours.ts';
 import { AgentBudget } from '../agent/budget.ts';
 import { parseCalibrationJson } from '../sizing/charts.ts';
 import { normalizePowerOffAt, normalizeSleepWindow, takePendingPowerCommand } from '../lib/devicePower.js';
+import { idleAdSetting, saveIdleAdReport } from '../lib/deviceIdleAd.ts';
 
 // 单段离屏时长上限 10 分钟；超出直接 400，不截断
 const MAX_SEGMENT_MS = 600_000;
@@ -102,6 +103,7 @@ export default async function deviceRoutes(app, { ctx }) {
     if (request.body === undefined) request.body = {};
   } }, async request => {
     if (request.body.runtime) saveDevicePerformance(db, request.device.id, request.body.runtime, now());
+    if (request.body.idleAd) saveIdleAdReport(db, request.device, request.body.idleAd, now());
     const points = pointsSnapshotForDevice(db, request.device.merchant_id);
     const t = now();
     // 电源指令与定时关机只给绑定过的设备；待绑定设备不会被远程关机
@@ -120,6 +122,8 @@ export default async function deviceRoutes(app, { ctx }) {
       powerOffAt: bound ? normalizePowerOffAt(request.device.power_off_at) : null,
       // 每日休眠时段（北京时间，可跨午夜）；设备按 serverTime 自行判断，只黑屏不关机
       sleepWindow: bound ? normalizeSleepWindow(request.device.sleep_from, request.device.sleep_to) : null,
+      // 待机视频后台设置；null 为后台没设过。设备看到 updatedAt 变了才覆盖本机设置
+      idleAd: bound ? idleAdSetting(request.device) : null,
       pointsBalance: points.balance,
       lowPointsWarnThreshold: points.lowPointsWarnThreshold,
       lowPointsAlert: points.lowPointsAlert,

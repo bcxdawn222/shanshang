@@ -9,7 +9,7 @@ import { API_BASE, assertIdentityStorage, clearIdentity, errorMessage, loadIdent
 import { button, h } from './dom.js';
 import { invalidateGarments, loadGarments } from './garments.js';
 import { invalidateCatalog, loadCatalog } from './consumerApi.ts';
-import { getDeviceConfig, setDeviceConfig, setDeviceDefaultLocale, setDeviceSizingEnabled } from './config.js';
+import { applyServerIdleAd, getDeviceConfig, getIdleAdSettings, setDeviceConfig, setDeviceDefaultLocale, setDeviceSizingEnabled } from './config.js';
 import {
   L,
   applyDeviceDefaultLocale,
@@ -18,7 +18,7 @@ import {
   toggleLocale,
 } from './i18n.ts';
 import { clearSizingSession } from './views/sizingSession.ts';
-import { startIdleWatch } from './idle.js';
+import { refreshIdleSettings, startIdleWatch } from './idle.js';
 import { getPlaylist, refreshPlaylist } from './playlist.js';
 import { createDeviceSync } from './deviceSync.ts';
 import { flushDiagnostics } from './diagnosticQueue.ts';
@@ -209,6 +209,18 @@ function goIdle() {
 
 // ───────── 心跳：在线状态 + 背景切换 + 顺带补传计费队列 ─────────
 
+/** 待机视频设置存在本机，键与 idle.js 一致（壳编号优先） */
+function idleAdKey() {
+  const id = loadIdentity();
+  return id?.shellCode || id?.code || '';
+}
+/** 心跳上报本机当前的待机视频设置，后台据此显示「设备当前」 */
+function currentIdleAd() {
+  const key = idleAdKey();
+  if (!key) return undefined;
+  const { enabled, seconds, volume } = getIdleAdSettings(key);
+  return { enabled, seconds, volume };
+}
 async function heartbeat(fromTimer = false) {
   if (heartbeatInFlight) return;
   const tokenUsed = identity?.token;
@@ -223,7 +235,7 @@ async function heartbeat(fromTimer = false) {
   let responseReceived = false;
   try {
     const { status, data } = await request('device/heartbeat', {
-      method: 'POST', body: { runtime: collectDeviceRuntime(uiDelayMs) },
+      method: 'POST', body: { runtime: collectDeviceRuntime(uiDelayMs), idleAd: currentIdleAd() },
     });
     if (!identity || identity.token !== tokenUsed) return;
     responseReceived = true;
@@ -233,6 +245,8 @@ async function heartbeat(fromTimer = false) {
     } else if (status === 200) {
       acceptHeartbeatPoints(data);
       acceptHeartbeatPower(data);
+      // 后台改了待机视频设置：写进本机并让待机计时马上换成新设置
+      if (applyServerIdleAd(idleAdKey(), data?.idleAd)) refreshIdleSettings();
       applyBackground();
       if (typeof data?.sizingEnabled === 'boolean' && setDeviceSizingEnabled(data.sizingEnabled)) {
         window.dispatchEvent(new Event('shanshang:sizing-toggle'));

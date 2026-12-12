@@ -437,7 +437,7 @@ test('心跳与背景：未绑定也可心跳；2 分钟内在线；总后台设
     defaultLocale: 'zh',
     defaultUnit: 'metric',
     serverTime: s.h.db ? hb.json().serverTime : 0,
-    powerCommand: null, powerOffAt: null, sleepWindow: null,
+    powerCommand: null, powerOffAt: null, sleepWindow: null, idleAd: null,
     pointsBalance: null, lowPointsWarnThreshold: 350, lowPointsAlert: false,
   });
   assert.equal(typeof hb.json().serverTime, 'number');

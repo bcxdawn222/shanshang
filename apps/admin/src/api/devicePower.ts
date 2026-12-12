@@ -24,9 +24,16 @@ export interface PowerState {
   /** 每日休眠（北京时间，可跨午夜）；null 为未开启 */
   sleepWindow: SleepWindow | null;
   command: PowerCommand | null;
+  /** 待机视频：后台设置（null 为没设过，设备用本机设置）和设备上报的当前实际值 */
+  idleAd: IdleAdView;
 }
 
 export interface SleepWindow { from: string; to: string }
+export interface IdleAd { enabled: boolean; seconds: number; volume: number }
+export interface IdleAdView {
+  setting: (IdleAd & { updatedAt: number }) | null;
+  reported: (IdleAd & { at: number }) | null;
+}
 
 export interface MerchantDevice extends PowerState {
   id: number;
@@ -46,6 +53,9 @@ export const savePowerSchedule = (role: PowerRole, id: number, powerOffAt: strin
 /** 只改每日休眠，不动定时关机 */
 export const saveSleepWindow = (role: PowerRole, id: number, sleepWindow: SleepWindow | null) =>
   api(`${base(role, id)}/power-schedule`, { method: 'PUT', body: { sleepWindow } }) as Promise<PowerState>;
+/** 待机视频：开关、没人操作几秒后播放、音量；设备随心跳领取 */
+export const saveIdleAd = (role: PowerRole, id: number, body: IdleAd) =>
+  api(`${base(role, id)}/idle-ad`, { method: 'PUT', body }) as Promise<PowerState>;
 export const listMerchantDevices = async (): Promise<MerchantDevice[]> =>
   ((await api('merchant/devices')) as { items: MerchantDevice[] }).items;
 

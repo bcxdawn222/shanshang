@@ -1,5 +1,5 @@
 <template>
-  <el-dialog :model-value="modelValue" :title="`设备电源 · ${device?.name || device?.code || ''}`" width="520px"
+  <el-dialog :model-value="modelValue" :title="`电源与待机 · ${device?.name || device?.code || ''}`" width="540px"
     class="device-power-dialog" @close="close">
     <div v-loading="loading">
       <LoadError v-if="loadError" :message="loadError" @retry="refresh" />
@@ -51,6 +51,28 @@
           <p v-if="sleepInvalid" class="muted current error">开始和结束时间不能相同</p>
           <p v-else class="muted current">当前：{{ state.sleepWindow ? `每天 ${state.sleepWindow.from} 至 ${state.sleepWindow.to} 休眠` : '未开启' }}</p>
         </section>
+
+        <section class="block">
+          <h4>待机视频</h4>
+          <p class="muted">没人操作多久后自动轮播广告视频，以及播放音量。保存后设备在线时约 1 分钟内生效。
+之后有人在设备上改了，就以现场为准，直到这里再保存一次。</p>
+          <div class="schedule">
+            <el-switch v-model="idleOn" active-text="自动播放" inactive-text="不播放" aria-label="待机视频自动播放" />
+            <el-input-number v-model="idleSeconds" :min="1" :max="3600" :precision="0" :disabled="!idleOn" controls-position="right"
+              style="width: 120px" aria-label="没人操作多少秒后播放" />
+            <span class="muted inline">秒后播放</span>
+          </div>
+          <div class="schedule volume">
+            <span class="muted inline">音量</span>
+            <el-slider v-model="idleVolume" :min="0" :max="100" style="width: 220px" aria-label="待机视频音量" />
+            <span class="muted inline num">{{ idleVolume }}</span>
+            <el-button type="primary" :loading="savingIdle" :disabled="!idleDirty" @click="saveIdle">保存</el-button>
+          </div>
+          <p class="muted current">后台设置：{{ idleText(state.idleAd?.setting ?? null) }}</p>
+          <p class="muted current">设备当前：{{ state.idleAd?.reported
+            ? `${idleText(state.idleAd.reported)}（${fmtTime(state.idleAd.reported.at)} 上报）`
+            : '还没上报（设备更新到新版本后才有）' }}</p>
+        </section>
       </template>
     </div>
   </el-dialog>
@@ -62,8 +84,8 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import LoadError from '../LoadError.vue';
 import { fmtTime } from '../../store.js';
 import {
-  describeCommand, getPowerState, savePowerSchedule, saveSleepWindow, sendPowerCommand,
-  type PowerAction, type PowerRole, type PowerState,
+  describeCommand, getPowerState, saveIdleAd, savePowerSchedule, saveSleepWindow, sendPowerCommand,
+  type IdleAd, type PowerAction, type PowerRole, type PowerState,
 } from '../../api/devicePower';
 
 const props = defineProps<{
@@ -79,6 +101,7 @@ const loading = ref(false), loadError = ref(''), saving = ref(false);
 const sending = ref<PowerAction | ''>('');
 const scheduleOn = ref(false), scheduleTime = ref<string>('22:00');
 const sleepOn = ref(false), sleepFrom = ref<string>('21:00'), sleepTo = ref<string>('08:00'), savingSleep = ref(false);
+const idleOn = ref(true), idleSeconds = ref(30), idleVolume = ref(0), savingIdle = ref(false);
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let epoch = 0;
 
@@ -96,6 +119,15 @@ const sleepDirty = computed(() => {
   return saved?.from !== sleepFrom.value || saved?.to !== sleepTo.value;
 });
 
+// 后台没设过时保存按钮也可点，用于第一次下发
+const idleDirty = computed(() => {
+  const s = state.value?.idleAd?.setting;
+  return !s || s.enabled !== idleOn.value || s.seconds !== idleSeconds.value || s.volume !== idleVolume.value;
+});
+const idleText = (v: IdleAd | null) => (v
+  ? (v.enabled ? `没人操作 ${v.seconds} 秒后播放，音量 ${v.volume}` : `不播放（音量 ${v.volume}）`)
+  : '没设过，用设备本机的设置');
+
 function stopPoll() {
   if (pollTimer) clearTimeout(pollTimer);
   pollTimer = null;
@@ -108,6 +140,11 @@ function apply(next: PowerState, syncSchedule = false) {
     if (next.powerOffAt) scheduleTime.value = next.powerOffAt;
     sleepOn.value = Boolean(next.sleepWindow);
     if (next.sleepWindow) { sleepFrom.value = next.sleepWindow.from; sleepTo.value = next.sleepWindow.to; }
+    // 后台没设过就先填设备当前的值
+    const idle = next.idleAd?.setting ?? next.idleAd?.reported ?? null;
+    idleOn.value = idle?.enabled ?? true;
+    idleSeconds.value = idle?.seconds ?? 30;
+    idleVolume.value = idle?.volume ?? 0;
   }
   emit('changed', next);
   stopPoll();
@@ -199,6 +236,22 @@ async function saveSleep() {
   }
 }
 
+async function saveIdle() {
+  if (!props.device) return;
+  savingIdle.value = true;
+  const mine = ++epoch;
+  try {
+    const body = { enabled: idleOn.value, seconds: idleSeconds.value, volume: idleVolume.value };
+    const next = await saveIdleAd(props.role, props.device.id, body);
+    if (mine === epoch) apply(next, true);
+    ElMessage.success(body.enabled ? `已设置：没人操作 ${body.seconds} 秒后播放，音量 ${body.volume}` : '已设置：不自动播放待机视频');
+  } catch (error) {
+    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+  } finally {
+    savingIdle.value = false;
+  }
+}
+
 function close() {
   emit('update:modelValue', false);
 }
@@ -224,4 +277,6 @@ onBeforeUnmount(stopPoll);
 .current { margin-top: 8px; }
 .current.error { color: var(--el-color-danger); }
 .inline { margin: 0; }
+.volume { margin-top: 10px; }
+.num { font-variant-numeric: tabular-nums; min-width: 24px; }
 </style>

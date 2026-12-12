@@ -1,6 +1,7 @@
 import type { Db } from '../payments/types.ts';
 import { isDeviceRuntime, METRIC_LIMITS, NETWORK_LEVELS, runtimeIssues, runtimeStatus,
   type DeviceRuntime, type PerformanceView } from '../../../../packages/shared/src/devicePerformance.ts';
+import { idleAdSchema } from './deviceIdleAd.ts';
 
 const nullableNumber = (maximum: number) => ({ type: ['number', 'null'], minimum: 0, maximum });
 const properties = {
@@ -13,7 +14,9 @@ const properties = {
 };
 export const heartbeatBody = { type: 'object', additionalProperties: false,
   properties: { runtime: { type: 'object', additionalProperties: false,
-    required: Object.keys(properties), properties } } };
+    required: Object.keys(properties), properties },
+  // 待机视频当前实际设置（设备本机），后台据此显示「设备当前」
+  idleAd: idleAdSchema } };
 
 export function saveDevicePerformance(db: Db, deviceId: number, sample: DeviceRuntime, now: number) {
   const snapshot = JSON.stringify(sample), hasIssue = runtimeIssues(sample).length > 0;

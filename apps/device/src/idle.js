@@ -15,6 +15,11 @@ export function resetIdle() {
   current?.reset(true);
 }
 
+/** 待机设置变了（如后台下发）：重新读一次，开关或秒数变了就重新计时 */
+export function refreshIdleSettings() {
+  current?.refresh();
+}
+
 export function startIdleWatch(onIdle) {
   let timer = null;
   let lastResetAt = 0;
@@ -64,6 +69,6 @@ export function startIdleWatch(onIdle) {
   window.addEventListener('storage', onRefreshSettings);
   window.addEventListener('shanshang:data-sync', onRefreshSettings);
   reset(true);
-  current = { reset };
+  current = { reset, refresh: onRefreshSettings };
   return current;
 }
