@@ -5,6 +5,7 @@ import { ElMessage, type FormInstance } from 'element-plus';
 import { apiUpload } from '../../api.js';
 import { object } from '../../merchantApi.ts';
 import { droppedFiles } from './uploadFiles.ts';
+import { confirmImageQuality, PHOTO_TIPS } from './imageQuality.ts';
 import GarmentPairFolders from './GarmentPairFolders.vue';
 import { pairGarmentFiles, type GarmentPair } from './pairFiles.ts';
 
@@ -175,6 +176,12 @@ async function submit() {
   let targetPublishAt = props.publishAt;
   try {
     if (!(await formRef.value?.validate().catch(() => false))) return;
+    // 图片偏小、横图等先提醒一次，确认后照传；展示图和试穿图都查
+    const toCheck = queue.value.filter(item => item.status === 'pending').flatMap(item => [
+      { label: item.file.name, file: item.file },
+      ...(item.reference ? [{ label: `${item.reference.name}（试穿图）`, file: item.reference }] : []),
+    ]);
+    if (!(await confirmImageQuality(toCheck))) return;
     dropSeq += 1;
     targetCollectionKey = props.collectionKey;
     targetPlacement = props.placement || 'display';
@@ -266,7 +273,7 @@ onBeforeUnmount(() => {
       <input ref="fileInput" hidden type="file" accept="image/jpeg,image/png,image/webp"
         multiple
         aria-label="选择服饰图片" @change="selectFiles" />
-      <span class="muted">JPG / PNG / WebP，每张不超过 10MB</span>
+      <span class="muted">JPG / PNG / WebP，每张不超过 10MB。拍图要求：{{ PHOTO_TIPS }}</span>
     </div>
     <div v-if="mode === 'paired'" class="paired-images">
       <input ref="referenceInput" hidden type="file" multiple accept="image/jpeg,image/png,image/webp"

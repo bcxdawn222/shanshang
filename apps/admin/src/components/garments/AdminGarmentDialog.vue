@@ -3,6 +3,7 @@
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { computed, reactive, ref, watch } from 'vue';
 import { api } from '../../api.js';
+import { confirmImageQuality, PHOTO_TIPS } from './imageQuality.ts';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -122,6 +123,11 @@ function fields() {
 async function submit() {
   const bad = problem();
   if (bad) { ElMessage.warning(bad); return; }
+  // 新增时先查图片质量：偏小、横图提醒一次，确认后照传
+  if (!editing.value) {
+    const entries = [{ label: '展示图', file: image.value }, ...(reference.value ? [{ label: '试穿识别图', file: reference.value }] : [])];
+    if (!(await confirmImageQuality(entries))) return;
+  }
   const title = form.title.trim();
   const chartChanged = editing.value && form.sizeChartId !== originalChartId.value;
   const message = editing.value
@@ -169,6 +175,7 @@ async function submit() {
       <template v-if="!editing">
         <el-form-item label="展示图" required>
           <input ref="imageInput" type="file" :accept="ACCEPT" aria-label="展示图" @change="pick(image)($event)" />
+          <div class="tip">拍图要求：{{ PHOTO_TIPS }}</div>
         </el-form-item>
         <el-form-item label="试穿识别图">
           <input ref="referenceInput" type="file" :accept="ACCEPT" aria-label="试穿识别图" @change="pick(reference)($event)" />
