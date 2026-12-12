@@ -112,3 +112,52 @@ test('管理员可单件和批量删除所有状态；图片清理，商户不�
   assert.equal(await s.storage.exists(row.tryon_reference_key), false);
   assert.equal(s.db.prepare('SELECT COUNT(*) FROM garment').pluck().get(), 2);
 });
+
+test('商家不可修改其他商家的服饰、审核状态或上新计划', async t => {
+  const s = await setup(t);
+  const owner = await registerMerchant(s.app, { username: 'garment_owner' });
+  await approve(s.app, s.admin, owner.id);
+  async function create(fields = {}) {
+    const body = form({ title: '商家自有服饰', gender: 'female', ...fields });
+    const res = await s.app.inject({ method: 'POST', url: '/api/merchant/garments',
+      headers: { cookie: owner.cookie, ...body.headers }, payload: body.payload });
+    assert.equal(res.statusCode, 201, res.body);
+    return res.json().garment.id;
+  }
+  const reviewing = await create();
+  const manual = await create();
+  s.db.prepare("UPDATE garment SET confirm_mode='manual',available_at=? WHERE id=?").run(s.now(), manual);
+  const warehouse = await create({ placement: 'warehouse' });
+  const offline = await create();
+  assert.equal((await s.request('POST', `merchant/garments/${offline}/offline`, undefined, owner.cookie)).statusCode, 200);
+
+  const ownRows = s.db.prepare('SELECT * FROM garment WHERE merchant_id=? ORDER BY id');
+  const before = ownRows.all(owner.id);
+  for (const kind of ['display-image', 'tryon-reference']) {
+    const res = await s.replace(reviewing, kind);
+    assert.equal(res.statusCode, 404, `${kind}: ${res.body}`);
+    assert.deepEqual(ownRows.all(owner.id), before);
+  }
+  for (const [method, suffix, payload] of [
+    ['DELETE', `${reviewing}/tryon-reference`],
+    ['DELETE', `${reviewing}`],
+    ['PATCH', `${reviewing}/placement`, { placement: 'warehouse' }],
+    ['PATCH', `${warehouse}/schedule`, { publishAt: s.now() + 3600_000 }],
+    ['POST', `${reviewing}/offline`],
+    ['POST', `${offline}/online`],
+  ]) {
+    const res = await s.request(method, `merchant/garments/${suffix}`, payload);
+    assert.equal(res.statusCode, 404, `${method} ${suffix}: ${res.body}`);
+    assert.deepEqual(ownRows.all(owner.id), before);
+  }
+  for (const [route, id, extra] of [
+    ['batch', reviewing, { action: 'delete' }], ['confirm', manual, {}], ['advance-review', reviewing, {}],
+  ]) {
+    const res = await s.request('POST', `merchant/garments/${route}`, { ids: [id], ...extra });
+    assert.equal(res.statusCode, 200, `${route}: ${res.body}`);
+    assert.deepEqual(res.json().ok, []);
+    assert.deepEqual(res.json().skipped.map(item => item.id), [id]);
+    assert.deepEqual(ownRows.all(owner.id), before);
+  }
+  for (const row of before) assert.deepEqual(await s.storage.read(row.image_key), image);
+});
