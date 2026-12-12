@@ -4,6 +4,7 @@ import { writeAudit } from '../lib/audit.js';
 import { HttpError } from '../lib/http.js';
 import { billingOptions, hoursView } from '../lib/deviceHours.ts';
 import { ADJUST_KINDS, PAY_METHODS, adjustDeviceHours, deviceLedger, usageDetail, type AdjustKind } from '../lib/hourDetail.ts';
+import { costPriceFen, profitBetween, remainingCost, setCostPriceFen } from '../lib/hourProfit.ts';
 import type { PaymentContext } from '../payments/types.ts';
 
 /** 总后台：设备时长、人工调整、演示机开关、按月按商家的时长统计（spec/changes/hourly-channel-billing） */
@@ -22,6 +23,14 @@ export function monthRange(month: string): { from: number; to: number } {
   const y = Number(m[1]), mo = Number(m[2]);
   return { from: Date.UTC(y, mo - 1, 1) - SHANGHAI_OFFSET_MS, to: Date.UTC(y, mo, 1) - SHANGHAI_OFFSET_MS };
 }
+
+/** 往前或往后推 n 个月，YYYY-MM */
+export function shiftMonth(month: string, n: number): string {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+const TREND_MONTHS = 6;
 
 function actorId(request: FastifyRequest): number {
   if (!request.account) throw new HttpError(401, 'UNAUTHENTICATED', '请先登录');
@@ -119,6 +128,36 @@ export default async function adminHourlyRoutes(app: FastifyInstance, { ctx }: {
       return { month, device: deviceView(device, now()), items: deviceLedger(db, device.id, from, to) };
     },
   );
+
+  // 利润：当月按商家的收入（应结 + 线下已收）、成本（实际用掉 × 成本价）、毛利，最近 6 个月趋势，还没用掉的时长对应的成本
+  app.get<{ Querystring: { month?: string } }>('/admin/hourly/profit', { schema: { querystring: monthQuery } }, async request => {
+    const month = request.query.month ?? currentMonth(now());
+    const cost = costPriceFen(db);
+    const { from, to } = monthRange(month);
+    const trend = Array.from({ length: TREND_MONTHS }, (_, i) => shiftMonth(month, i - TREND_MONTHS + 1)).map(m => {
+      const r = monthRange(m);
+      const t = profitBetween(db, r.from, r.to, cost).totals;
+      return { month: m, revenueFen: t.revenueFen, costFen: t.costFen, grossFen: t.grossFen };
+    });
+    return { month, costPriceFen: cost, ...profitBetween(db, from, to, cost), trend, remaining: remainingCost(db, cost) };
+  });
+
+  app.put<{ Body: { costPriceFen: number } }>('/admin/hourly/cost-price', { schema: { body: {
+    type: 'object', additionalProperties: false, required: ['costPriceFen'],
+    properties: { costPriceFen: { type: 'integer', minimum: 1, maximum: 1_000_000 } },
+  } } }, async request => {
+    const t = now();
+    const before = costPriceFen(db);
+    const next = request.body.costPriceFen;
+    if (next !== before) {
+      db.transaction(() => {
+        setCostPriceFen(db, next, t);
+        writeAudit(db, { actorId: actorId(request), action: 'hourly.cost_price', targetType: 'setting', targetId: 0,
+          detail: { from: before, to: next }, ip: request.ip, now: t });
+      })();
+    }
+    return { costPriceFen: next };
+  });
 
   // 使用明细：当月每扣一小时一行，带试穿次数、实际用了多久；可按商家筛
   app.get<{ Querystring: { month?: string; merchantId?: number } }>(

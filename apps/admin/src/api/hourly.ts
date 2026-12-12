@@ -66,6 +66,21 @@ export interface UsageWindowRow {
 }
 export interface UsageSummary { windows: number; usedMs: number; avgUsedMs: number; lowUseWindows: number; lowUseMs: number }
 
+/** 利润：收入 = 应结 + 线下已收；成本 = 实际用掉的小时 × 成本价 */
+export interface MerchantProfit {
+  merchantId: number; brandName: string; settlePriceFen: number; rechargeHours: number; settleFen: number; offlineFen: number;
+  revenueFen: number; usedPaid: number; usedGift: number; usedDemo: number; costFen: number; grossFen: number; marginRate: number | null;
+}
+export interface ProfitTotals {
+  settleFen: number; offlineFen: number; revenueFen: number; costFen: number; grossFen: number; marginRate: number | null;
+  usedPaid: number; usedGift: number; usedDemo: number; costPaidFen: number; costGiftFen: number; costDemoFen: number;
+}
+export interface ProfitReport {
+  month: string; costPriceFen: number; merchants: MerchantProfit[]; totals: ProfitTotals;
+  trend: { month: string; revenueFen: number; costFen: number; grossFen: number }[];
+  remaining: { giftHours: number; paidHours: number; costFen: number };
+}
+
 const USAGE_KEYS = ['rechargeHours', 'usedGift', 'usedPaid', 'usedDemo', 'giftHours', 'remainingHours',
   'offlineHours', 'offlineFen', 'compensationHours', 'promoHours'] as const;
 const isMode = (v: unknown): v is BillingMode => v === 'hourly' || v === 'points';
@@ -167,6 +182,39 @@ function parseUsageRow(v: unknown): UsageWindowRow {
     deviceId: v.deviceId, code: v.code, name: v.name, merchantId: v.merchantId, brandName: v.brandName, bucket: v.bucket,
     startedAt: v.startedAt, windowEndsAt: v.windowEndsAt, tryonCount: v.tryonCount, usedMs: v.usedMs, lowUse: v.lowUse,
   };
+}
+
+const numbers = (v: Record<string, unknown>, keys: readonly string[]) => keys.every(k => finite(v[k]));
+const PROFIT_KEYS = ['settleFen', 'offlineFen', 'revenueFen', 'costFen', 'grossFen', 'usedPaid', 'usedGift', 'usedDemo'] as const;
+
+function parseMerchantProfit(v: unknown): MerchantProfit {
+  if (!record(v) || !finite(v.merchantId) || !str(v.brandName) || !finite(v.settlePriceFen) || !finite(v.rechargeHours) ||
+    !numbers(v, PROFIT_KEYS) || !nullableNumber(v.marginRate)) return invalid();
+  return v as unknown as MerchantProfit;
+}
+
+export async function hourProfit(month: string): Promise<ProfitReport> {
+  const v: unknown = await api('admin/hourly/profit', { query: { month } });
+  if (!record(v) || !str(v.month) || !finite(v.costPriceFen) || !Array.isArray(v.merchants) || !record(v.totals) ||
+    !Array.isArray(v.trend) || !record(v.remaining)) return invalid();
+  const t = v.totals;
+  if (!numbers(t, [...PROFIT_KEYS, 'costPaidFen', 'costGiftFen', 'costDemoFen']) || !nullableNumber(t.marginRate)) return invalid();
+  const trend = v.trend.map(row => {
+    if (!record(row) || !str(row.month) || !numbers(row, ['revenueFen', 'costFen', 'grossFen'])) return invalid();
+    return { month: row.month, revenueFen: row.revenueFen as number, costFen: row.costFen as number, grossFen: row.grossFen as number };
+  });
+  const r = v.remaining;
+  if (!numbers(r, ['giftHours', 'paidHours', 'costFen'])) return invalid();
+  return {
+    month: v.month, costPriceFen: v.costPriceFen, merchants: v.merchants.map(parseMerchantProfit), totals: t as unknown as ProfitTotals,
+    trend, remaining: { giftHours: r.giftHours as number, paidHours: r.paidHours as number, costFen: r.costFen as number },
+  };
+}
+
+export async function setCostPrice(costPriceFen: number): Promise<number> {
+  const v: unknown = await api('admin/hourly/cost-price', { method: 'PUT', body: { costPriceFen } });
+  if (!record(v) || !finite(v.costPriceFen)) return invalid();
+  return v.costPriceFen;
 }
 
 export async function hourUsage(month: string): Promise<{ month: string; items: UsageWindowRow[]; summary: UsageSummary }> {

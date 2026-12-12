@@ -44,6 +44,10 @@
         <HourUsagePanel v-if="tab === 'usage'" />
       </el-tab-pane>
 
+      <el-tab-pane label="利润" name="profit">
+        <HourProfitPanel v-if="tab === 'profit'" />
+      </el-tab-pane>
+
       <el-tab-pane label="月度统计" name="stats">
         <div class="page-head">
           <el-date-picker v-model="month" type="month" value-format="YYYY-MM" :clearable="false" aria-label="选择月份"
@@ -108,6 +112,7 @@ import LoadError from '../../components/LoadError.vue';
 import HourAdjustDialog from '../../components/hourly/HourAdjustDialog.vue';
 import HourLedgerDrawer from '../../components/hourly/HourLedgerDrawer.vue';
 import HourUsagePanel from '../../components/hourly/HourUsagePanel.vue';
+import HourProfitPanel from '../../components/hourly/HourProfitPanel.vue';
 import { fmtTime } from '../../store.js';
 import { exportCsv } from '../../composables/useCsvExport.js';
 import { hourStats, listHourDevices, setDemo, type BillingMode, type HourDevice, type HourStats } from '../../api/hourly';
@@ -119,7 +124,7 @@ const thisMonth = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-const tab = ref<'devices' | 'usage' | 'stats'>('devices');
+const tab = ref<'devices' | 'usage' | 'stats' | 'profit'>('devices');
 const mode = ref<BillingMode>('hourly');
 
 const devices = ref<HourDevice[]>([]);
