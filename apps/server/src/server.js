@@ -8,6 +8,7 @@ import { purgeExpiredSessions } from './lib/session.js';
 import { createLocalStorage } from './lib/storage.js';
 import { promoteDue } from './lib/garments.js';
 import { purgeExpiredRecordings } from './consumer/recordings.ts';
+import { autoGenerateSettlements } from './lib/hourSettlement.ts';
 
 const config = loadConfig();
 fs.mkdirSync(config.dataDir, { recursive: true });
@@ -102,6 +103,18 @@ maintainDb();
 timers.push(setInterval(purge, 3600_000).unref());
 timers.push(setInterval(purgeVideos, 3600_000).unref());
 timers.push(setInterval(maintainDb, 3600_000).unref());
+// 按小时计费：每月 5 日（北京时间）起生成上月结算单；每小时检查一次，重复执行不会多生成
+const settle = () => {
+  if (shuttingDown || !db.open) return;
+  try {
+    const created = autoGenerateSettlements(db, Date.now());
+    if (created) app.log.info({ created }, 'hour settlements generated');
+  } catch (err) {
+    app.log.error({ err }, 'hour settlement generation failed');
+  }
+};
+settle();
+timers.push(setInterval(settle, 3600_000).unref());
 timers.push(
   setInterval(() => {
     if (shuttingDown || !db.open) return;

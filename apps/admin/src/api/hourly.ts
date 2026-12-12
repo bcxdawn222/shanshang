@@ -211,6 +211,46 @@ export async function hourProfit(month: string): Promise<ProfitReport> {
   };
 }
 
+/** 月度结算单：上月扫码充值小时 × 结算单价；待付款 → 已到账 → 已开票，待付款可作废 */
+export type SettlementStatus = 'unpaid' | 'paid' | 'invoiced' | 'void';
+export const SETTLEMENT_STATUS_TEXT: Record<SettlementStatus, string> = { unpaid: '待付款', paid: '已到账', invoiced: '已开票', void: '已作废' };
+export interface Settlement {
+  id: number; merchantId: number; brandName: string; month: string; rechargeHours: number; settlePriceFen: number; amountFen: number;
+  dueAt: number; status: SettlementStatus; overdue: boolean; paidAt: number | null; paidNote: string; invoicedAt: number | null;
+  invoiceNo: string; voidNote: string; createdAt: number;
+}
+export interface SettlementSummary { unpaidFen: number; overdueFen: number; overdueCount: number; paidFen: number }
+const isStatus = (v: unknown): v is SettlementStatus => v === 'unpaid' || v === 'paid' || v === 'invoiced' || v === 'void';
+
+function parseSettlement(v: unknown): Settlement {
+  if (!record(v) || !numbers(v, ['id', 'merchantId', 'rechargeHours', 'settlePriceFen', 'amountFen', 'dueAt', 'createdAt']) ||
+    !str(v.brandName) || !str(v.month) || !isStatus(v.status) || typeof v.overdue !== 'boolean' || !nullableNumber(v.paidAt) ||
+    !str(v.paidNote) || !nullableNumber(v.invoicedAt) || !str(v.invoiceNo) || !str(v.voidNote)) return invalid();
+  return v as unknown as Settlement;
+}
+
+export async function listSettlements(query: { month?: string; status?: string }): Promise<{ items: Settlement[]; summary: SettlementSummary }> {
+  const q: Record<string, string> = {};
+  if (query.month) q.month = query.month;
+  if (query.status) q.status = query.status;
+  const v: unknown = await api('admin/hourly/settlements', { query: q });
+  if (!record(v) || !Array.isArray(v.items) || !record(v.summary) ||
+    !numbers(v.summary, ['unpaidFen', 'overdueFen', 'overdueCount', 'paidFen'])) return invalid();
+  return { items: v.items.map(parseSettlement), summary: v.summary as unknown as SettlementSummary };
+}
+
+export async function generateSettlements(month: string): Promise<number> {
+  const v: unknown = await api('admin/hourly/settlements/generate', { method: 'POST', body: { month } });
+  if (!record(v) || !finite(v.created)) return invalid();
+  return v.created;
+}
+
+export async function settlementAction(id: number, action: 'paid' | 'invoiced' | 'void', body: Record<string, string>): Promise<Settlement> {
+  const v: unknown = await api(`admin/hourly/settlements/${id}/${action}`, { method: 'POST', body });
+  if (!record(v)) return invalid();
+  return parseSettlement(v.settlement);
+}
+
 export async function setCostPrice(costPriceFen: number): Promise<number> {
   const v: unknown = await api('admin/hourly/cost-price', { method: 'PUT', body: { costPriceFen } });
   if (!record(v) || !finite(v.costPriceFen)) return invalid();
