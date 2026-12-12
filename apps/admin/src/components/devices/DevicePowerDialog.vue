@@ -1,20 +1,20 @@
 <template>
-  <el-dialog :model-value="modelValue" :title="`电源与待机 · ${device?.name || device?.code || ''}`" width="540px"
+  <el-dialog :model-value="modelValue" :title="at(`电源与待机 · ${device?.name || device?.code || ''}`, `Power & standby · ${device?.name || device?.code || ''}`)" width="540px"
     class="device-power-dialog" @close="close">
     <div v-loading="loading">
       <LoadError v-if="loadError" :message="loadError" @retry="refresh" />
       <template v-else-if="state">
         <p class="line">
-          <el-tag :type="state.online ? 'success' : 'info'" size="small">{{ state.online ? '在线' : '离线' }}</el-tag>
-          <span class="muted">最后在线：{{ state.lastSeenAt ? fmtTime(state.lastSeenAt) : '从未上线' }}</span>
+          <el-tag :type="state.online ? 'success' : 'info'" size="small">{{ state.online ? at('在线', 'Online') : at('离线', 'Offline') }}</el-tag>
+          <span class="muted">{{ at('最后在线：', 'Last seen:') }}{{ state.lastSeenAt ? fmtTime(state.lastSeenAt) : at('从未上线', 'Never online') }}</span>
         </p>
 
         <section class="block">
-          <h4>远程操作</h4>
-          <p class="muted">立即执行，正在进行的试穿会中断。指令 2 分钟内有效，设备不在线就作废。</p>
+          <h4>{{ at('远程操作', 'Remote actions') }}</h4>
+          <p class="muted">{{ at('立即执行，正在进行的试穿会中断。指令 2 分钟内有效，设备不在线就作废。', 'The command interrupts any active try-on and expires if the device stays offline for 2 minutes.') }}</p>
           <div class="actions">
-            <el-button :loading="sending === 'restart'" :disabled="!!sending" @click="send('restart')">重启设备</el-button>
-            <el-button type="danger" :loading="sending === 'shutdown'" :disabled="!!sending" @click="send('shutdown')">关闭设备</el-button>
+            <el-button :loading="sending === 'restart'" :disabled="!!sending" @click="send('restart')">{{ at('重启设备', 'Restart device') }}</el-button>
+            <el-button type="danger" :loading="sending === 'shutdown'" :disabled="!!sending" @click="send('shutdown')">{{ at('关闭设备', 'Shut down device') }}</el-button>
           </div>
           <el-alert v-if="described" :title="described.text" :type="described.type" :closable="false" show-icon class="status">
             <template #default>
@@ -24,54 +24,52 @@
         </section>
 
         <section class="block">
-          <h4>每天定时关机</h4>
-          <p class="muted">按北京时间。到点时有人在试穿会等结束再关，最多等 30 分钟；过了时间才开机的设备当天不会再关。关机后需要按电源键开机。</p>
+          <h4>{{ at('每天定时关机', 'Daily shutdown') }}</h4>
+          <p class="muted">{{ at('按北京时间。到点时有人在试穿会等结束再关，最多等 30 分钟；过了时间才开机的设备当天不会再关。关机后需要按电源键开机。', 'Uses Beijing time. An active try-on can delay shutdown by up to 30 minutes. Devices powered on after the scheduled time skip shutdown that day. Press the power button to turn the device back on.') }}</p>
           <div class="schedule">
-            <el-switch v-model="scheduleOn" active-text="开启" inactive-text="关闭" />
+            <el-switch v-model="scheduleOn" :active-text="at('开启', 'Enable')" :inactive-text="at('关闭', 'Disable')" />
             <el-time-picker v-model="scheduleTime" :disabled="!scheduleOn" format="HH:mm" value-format="HH:mm"
-              placeholder="选择时间" :clearable="false" style="width: 130px" />
-            <el-button type="primary" :loading="saving" :disabled="!scheduleDirty || (scheduleOn && !scheduleTime)" @click="saveSchedule">保存</el-button>
+              :placeholder="at('选择时间', 'Select time')" :clearable="false" style="width: 130px" />
+            <el-button type="primary" :loading="saving" :disabled="!scheduleDirty || (scheduleOn && !scheduleTime)" @click="saveSchedule">{{ at('保存', 'Save') }}</el-button>
           </div>
-          <p class="muted current">当前：{{ state.powerOffAt ? `每天 ${state.powerOffAt} 关机` : '未开启' }}</p>
+          <p class="muted current">{{ at('当前：', 'Current:') }}{{ state.powerOffAt ? at(`每天 ${state.powerOffAt} 关机`, `Shuts down daily at ${state.powerOffAt}`) : at('未开启', 'Disabled') }}</p>
         </section>
 
         <section class="block">
-          <h4>每日休眠</h4>
-          <p class="muted">休眠只黑屏，不关机；Windows 如需夜间关机请另设定时关机，并在主机 BIOS 设置定时开机。
-按北京时间，可跨午夜（如 21:00 至 08:00）。休眠时停广告和声音、关闭摄像头，不能试穿；有人在试穿时等用完回到待机页再黑屏，到结束时间自动恢复。</p>
+          <h4>{{ at('每日休眠', 'Daily sleep') }}</h4>
+          <p class="muted">{{ at('休眠只黑屏，不关机；Windows 如需夜间关机请另设定时关机，并在主机 BIOS 设置定时开机。\n按北京时间，可跨午夜（如 21:00 至 08:00）。休眠时停广告和声音、关闭摄像头，不能试穿；有人在试穿时等用完回到待机页再黑屏，到结束时间自动恢复。', 'Sleep blanks the screen and keeps the device on. For overnight Windows shutdown, set a separate shutdown schedule and enable scheduled startup in the computer BIOS.\nUses Beijing time and can span midnight (e.g. 21:00 to 08:00). Sleep pauses ads and sound, turns off the camera, and disables try-on. Active try-ons finish before sleep starts. The device wakes at the scheduled end time.') }}</p>
           <div class="schedule">
-            <el-switch v-model="sleepOn" active-text="开启" inactive-text="关闭" aria-label="每日休眠" />
+            <el-switch v-model="sleepOn" :active-text="at('开启', 'Enable')" :inactive-text="at('关闭', 'Disable')" :aria-label="at('每日休眠', 'Daily sleep')" />
             <el-time-picker v-model="sleepFrom" :disabled="!sleepOn" format="HH:mm" value-format="HH:mm"
-              placeholder="开始" :clearable="false" style="width: 110px" aria-label="休眠开始时间" />
-            <span class="muted inline">至</span>
+              :placeholder="at('开始', 'Start')" :clearable="false" style="width: 110px" :aria-label="at('休眠开始时间', 'Sleep start time')" />
+            <span class="muted inline">{{ at('至', 'to') }}</span>
             <el-time-picker v-model="sleepTo" :disabled="!sleepOn" format="HH:mm" value-format="HH:mm"
-              placeholder="结束" :clearable="false" style="width: 110px" aria-label="休眠结束时间" />
-            <el-button type="primary" :loading="savingSleep" :disabled="!sleepDirty || sleepInvalid" @click="saveSleep">保存</el-button>
+              :placeholder="at('结束', 'End')" :clearable="false" style="width: 110px" :aria-label="at('休眠结束时间', 'Sleep end time')" />
+            <el-button type="primary" :loading="savingSleep" :disabled="!sleepDirty || sleepInvalid" @click="saveSleep">{{ at('保存', 'Save') }}</el-button>
           </div>
-          <p v-if="sleepInvalid" class="muted current error">开始和结束时间不能相同</p>
-          <p v-else class="muted current">当前：{{ state.sleepWindow ? `每天 ${state.sleepWindow.from} 至 ${state.sleepWindow.to} 休眠` : '未开启' }}</p>
+          <p v-if="sleepInvalid" class="muted current error">{{ at('开始和结束时间不能相同', 'Start and end times must differ') }}</p>
+          <p v-else class="muted current">{{ at('当前：', 'Current:') }}{{ state.sleepWindow ? at(`每天 ${state.sleepWindow.from} 至 ${state.sleepWindow.to} 休眠`, `Sleeps daily from ${state.sleepWindow.from} to ${state.sleepWindow.to}`) : at('未开启', 'Disabled') }}</p>
         </section>
 
         <section class="block">
-          <h4>待机视频</h4>
-          <p class="muted">没人操作多久后自动轮播广告视频，以及播放音量。保存后设备在线时约 1 分钟内生效。
-之后有人在设备上改了，就以现场为准，直到这里再保存一次。</p>
+          <h4>{{ at('待机视频', 'Standby video') }}</h4>
+          <p class="muted">{{ at('没人操作多久后自动轮播广告视频，以及播放音量。保存后设备在线时约 1 分钟内生效。\n之后有人在设备上改了，就以现场为准，直到这里再保存一次。', 'Set how long the device waits before playing ads and how loud they play. Changes reach online devices in about a minute.\nSettings changed on the device take precedence until you save here again.') }}</p>
           <div class="schedule">
-            <el-switch v-model="idleOn" active-text="自动播放" inactive-text="不播放" aria-label="待机视频自动播放" />
+            <el-switch v-model="idleOn" :active-text="at('自动播放', 'Autoplay')" :inactive-text="at('不播放', 'Do not play')" :aria-label="at('待机视频自动播放', 'Standby video autoplay')" />
             <el-input-number v-model="idleSeconds" :min="1" :max="3600" :precision="0" :disabled="!idleOn" controls-position="right"
-              style="width: 120px" aria-label="没人操作多少秒后播放" />
-            <span class="muted inline">秒后播放</span>
+              style="width: 120px" :aria-label="at('没人操作多少秒后播放', 'Seconds of inactivity before playback')" />
+            <span class="muted inline">{{ at('秒后播放', 'seconds before playback') }}</span>
           </div>
           <div class="schedule volume">
-            <span class="muted inline">音量</span>
-            <el-slider v-model="idleVolume" :min="0" :max="100" style="width: 220px" aria-label="待机视频音量" />
+            <span class="muted inline">{{ at('音量', 'Volume') }}</span>
+            <el-slider v-model="idleVolume" :min="0" :max="100" style="width: 220px" :aria-label="at('待机视频音量', 'Standby video volume')" />
             <span class="muted inline num">{{ idleVolume }}</span>
-            <el-button type="primary" :loading="savingIdle" :disabled="!idleDirty" @click="saveIdle">保存</el-button>
+            <el-button type="primary" :loading="savingIdle" :disabled="!idleDirty" @click="saveIdle">{{ at('保存', 'Save') }}</el-button>
           </div>
-          <p class="muted current">后台设置：{{ idleText(state.idleAd?.setting ?? null) }}</p>
-          <p class="muted current">设备当前：{{ state.idleAd?.reported
-            ? `${idleText(state.idleAd.reported)}（${fmtTime(state.idleAd.reported.at)} 上报）`
-            : '还没上报（设备更新到新版本后才有）' }}</p>
+          <p class="muted current">{{ at('后台设置：', 'Admin setting:') }}{{ idleText(state.idleAd?.setting ?? null) }}</p>
+          <p class="muted current">{{ at('设备当前：', 'Current device setting:') }}{{ state.idleAd?.reported
+            ? at(`${idleText(state.idleAd.reported)}（${fmtTime(state.idleAd.reported.at)} 上报）`, `${idleText(state.idleAd.reported)} (reported ${fmtTime(state.idleAd.reported.at)})`)
+            : at('还没上报（设备更新到新版本后才有）', 'No report yet. The device needs a software update to report its settings.') }}</p>
         </section>
       </template>
     </div>
@@ -79,6 +77,7 @@
 </template>
 
 <script setup lang="ts">
+import { at } from '../../i18n';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import LoadError from '../LoadError.vue';
@@ -125,8 +124,8 @@ const idleDirty = computed(() => {
   return !s || s.enabled !== idleOn.value || s.seconds !== idleSeconds.value || s.volume !== idleVolume.value;
 });
 const idleText = (v: IdleAd | null) => (v
-  ? (v.enabled ? `没人操作 ${v.seconds} 秒后播放，音量 ${v.volume}` : `不播放（音量 ${v.volume}）`)
-  : '没设过，用设备本机的设置');
+  ? (v.enabled ? at(`没人操作 ${v.seconds} 秒后播放，音量 ${v.volume}`, `Plays after ${v.seconds}s of inactivity at volume ${v.volume}`) : at(`不播放（音量 ${v.volume}）`, `Autoplay off (volume ${v.volume})`))
+  : at('没设过，用设备本机的设置', 'Uses the settings on the device'));
 
 function stopPoll() {
   if (pollTimer) clearTimeout(pollTimer);
@@ -171,7 +170,7 @@ async function refresh() {
     const next = await getPowerState(props.role, props.device.id);
     if (mine === epoch) apply(next, true);
   } catch (error) {
-    if (mine === epoch) loadError.value = error instanceof Error ? error.message : '加载失败';
+    if (mine === epoch) loadError.value = error instanceof Error ? error.message : at('加载失败', 'Failed to load');
   } finally {
     if (mine === epoch) loading.value = false;
   }
@@ -179,15 +178,15 @@ async function refresh() {
 
 async function send(action: PowerAction) {
   if (!props.device || !state.value) return;
-  const verb = action === 'shutdown' ? '关机' : '重启';
+  const verb = action === 'shutdown' ? at('关机', 'Shut down') : at('重启', 'Restart');
   const lines = [
-    action === 'shutdown' ? '关机后需要到现场按电源键才能开机。' : '设备会重启，大约 1~2 分钟后恢复。',
-    '正在进行的试穿会立即中断。',
-    state.value.online ? '' : '设备当前离线：2 分钟内没上线，指令会自动作废。',
+    action === 'shutdown' ? at('关机后需要到现场按电源键才能开机。', 'Someone must press the power button on site to turn the device back on.') : at('设备会重启，大约 1~2 分钟后恢复。', 'The device will restart and return in about 1–2 minutes.'),
+    at('正在进行的试穿会立即中断。', 'Any active try-on will end immediately.'),
+    state.value.online ? '' : at('设备当前离线：2 分钟内没上线，指令会自动作废。', 'The device is offline. The command expires if it stays offline for 2 minutes.'),
   ].filter(Boolean);
   try {
-    await ElMessageBox.confirm(lines.join('\n'), `确认${verb}「${props.device.name || props.device.code}」？`, {
-      type: 'warning', confirmButtonText: `确认${verb}`, cancelButtonText: '取消',
+    await ElMessageBox.confirm(lines.join('\n'), at(`确认${verb}「${props.device.name || props.device.code}」？`, `${verb} “${props.device.name || props.device.code}”?`), {
+      type: 'warning', confirmButtonText: at(`确认${verb}`, `Confirm: ${verb}`), cancelButtonText: at('取消', 'Cancel'),
       confirmButtonClass: action === 'shutdown' ? 'el-button--danger' : '',
     });
   } catch {
@@ -198,9 +197,9 @@ async function send(action: PowerAction) {
   try {
     const next = await sendPowerCommand(props.role, props.device.id, action);
     if (mine === epoch) apply(next);
-    ElMessage.success(`${verb}指令已发送`);
+    ElMessage.success(at(`${verb}指令已发送`, `Command sent: ${verb}`));
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : `${verb}失败`);
+    ElMessage.error(error instanceof Error ? error.message : at(`${verb}失败`, `Command failed: ${verb}`));
   } finally {
     sending.value = '';
   }
@@ -213,9 +212,9 @@ async function saveSchedule() {
   try {
     const next = await savePowerSchedule(props.role, props.device.id, scheduleOn.value ? scheduleTime.value : null);
     if (mine === epoch) apply(next, true);
-    ElMessage.success(next.powerOffAt ? `已设置每天 ${next.powerOffAt} 关机` : '已关闭定时关机');
+    ElMessage.success(next.powerOffAt ? at(`已设置每天 ${next.powerOffAt} 关机`, `Daily shutdown set for ${next.powerOffAt}`) : at('已关闭定时关机', 'Scheduled shutdown disabled'));
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+    ElMessage.error(error instanceof Error ? error.message : at('保存失败', 'Failed to save'));
   } finally {
     saving.value = false;
   }
@@ -228,9 +227,9 @@ async function saveSleep() {
   try {
     const next = await saveSleepWindow(props.role, props.device.id, sleepOn.value ? { from: sleepFrom.value, to: sleepTo.value } : null);
     if (mine === epoch) apply(next, true);
-    ElMessage.success(next.sleepWindow ? `已设置每天 ${next.sleepWindow.from} 至 ${next.sleepWindow.to} 休眠` : '已关闭每日休眠');
+    ElMessage.success(next.sleepWindow ? at(`已设置每天 ${next.sleepWindow.from} 至 ${next.sleepWindow.to} 休眠`, `Daily sleep set from ${next.sleepWindow.from} to ${next.sleepWindow.to}`) : at('已关闭每日休眠', 'Daily sleep disabled'));
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+    ElMessage.error(error instanceof Error ? error.message : at('保存失败', 'Failed to save'));
   } finally {
     savingSleep.value = false;
   }
@@ -244,9 +243,9 @@ async function saveIdle() {
     const body = { enabled: idleOn.value, seconds: idleSeconds.value, volume: idleVolume.value };
     const next = await saveIdleAd(props.role, props.device.id, body);
     if (mine === epoch) apply(next, true);
-    ElMessage.success(body.enabled ? `已设置：没人操作 ${body.seconds} 秒后播放，音量 ${body.volume}` : '已设置：不自动播放待机视频');
+    ElMessage.success(body.enabled ? at(`已设置：没人操作 ${body.seconds} 秒后播放，音量 ${body.volume}`, `Saved: play after ${body.seconds}s of inactivity at volume ${body.volume}`) : at('已设置：不自动播放待机视频', 'Saved: standby autoplay off'));
   } catch (error) {
-    ElMessage.error(error instanceof Error ? error.message : '保存失败');
+    ElMessage.error(error instanceof Error ? error.message : at('保存失败', 'Failed to save'));
   } finally {
     savingIdle.value = false;
   }

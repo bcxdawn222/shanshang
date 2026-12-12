@@ -74,7 +74,7 @@ function pendingFor(kind: ContentKind, contentId: number): Pending {
   const previous = readPending();
   if (previous) {
     if (previous.kind !== kind || previous.contentId !== contentId)
-      throw new Error('仍有其他订单待核验，请先返回原款式处理');
+      throw new Error(L('仍有其他订单待核验，请先返回原款式处理', 'Another order needs verification. Return to the original style first.'));
     return previous;
   }
   const value = { kind, contentId, requestId: randomUuid(),
@@ -82,7 +82,7 @@ function pendingFor(kind: ContentKind, contentId: number): Pending {
   writePendingRaw(JSON.stringify(value));
   return value;
 }
-const message = (e: unknown) => e instanceof Error ? e.message : '请求失败，请重试';
+const message = (e: unknown) => e instanceof Error ? e.message : L('请求失败，请重试', 'Request failed. Please try again.');
 export function openConsumer(nav: Navigation, kind: ContentKind) {
   if (isBuyout) return;
   nav.push(kind === 'character' ? inviteEntry() : catalogEntry('online'));
@@ -220,17 +220,17 @@ function testOnlineEntry(item: Content): Entry {
   const requestId = randomUuid();
   return { render(root, nav) {
     const body = pageShell(root, nav, { title: item.title });
-    const status = h('p', { class: 'consumer-status', role: 'status' }, '正在读取购买链接…');
-    const link = h('a', { class: 'btn', target: '_blank', rel: 'noopener noreferrer', hidden: true }, '打开购买链接');
+    const status = h('p', { class: 'consumer-status', role: 'status' }, L('正在读取购买链接…', 'Loading purchase link…'));
+    const link = h('a', { class: 'btn', target: '_blank', rel: 'noopener noreferrer', hidden: true }, L('打开购买链接', 'Open purchase link'));
     let disposed = false;
     body.append(h('img', { class: 'consumer-preview', src: mediaUrl(item.imageUrl), alt: item.title }), status, link);
     void beginTest('online', item.id, requestId).then(r => {
       if (disposed) return;
       if (!r.targetUrl || !/^https?:\/\//i.test(r.targetUrl)) {
-        status.textContent = '购买链接格式无效，请联系工作人员';
+        status.textContent = L('购买链接格式无效，请联系工作人员', 'Invalid purchase link. Please contact a staff member.');
         return;
       }
-      link.href = r.targetUrl; link.hidden = false; status.textContent = '免费查看';
+      link.href = r.targetUrl; link.hidden = false; status.textContent = L('免费查看', 'Free Preview');
     }).catch(e => { if (!disposed) status.textContent = message(e); });
     return () => { disposed = true; };
   } };
@@ -240,7 +240,7 @@ function paymentEntry(item: Content, kind: ContentKind, inviteCode?: string): En
   return { render(root, nav) {
     const pending = readPending();
     const body = pageShell(root, nav, { title: item.title,
-      subtitle: kind === 'online' ? '线上款式 · ¥1' : `角色体验 · ${pending?.durationSeconds ?? characterSeconds()}秒 ¥1` });
+      subtitle: kind === 'online' ? L('线上款式 · ¥1', 'Online Styles · ¥1') : L(`角色体验 · ${pending?.durationSeconds ?? characterSeconds()}秒 ¥1`, `Role Play · ${pending?.durationSeconds ?? characterSeconds()}s ¥1`) });
     const subtitle = root.querySelector('.page-title p');
     const warmup = kind === 'character' ? createCameraWarmup(root, false) : undefined;
     busy++;
@@ -264,13 +264,13 @@ function paymentEntry(item: Content, kind: ContentKind, inviteCode?: string): En
       busy = Math.max(0, busy - 1);
       resetIdle();
     }
-    const status = h('p', { class: 'consumer-status', role: 'status' }, '正在准备订单…');
-    const qr = h('img', { class: 'consumer-qr', alt: '付款二维码', hidden: true });
+    const status = h('p', { class: 'consumer-status', role: 'status' }, L('正在准备订单…', 'Preparing your order…'));
+    const qr = h('img', { class: 'consumer-qr', alt: L('付款二维码', 'Payment QR code'), hidden: true });
     const number = h('p', { class: 'consumer-order' });
     const panel = h('div', { class: 'consumer-payment' }, h('img', {
       class: 'consumer-preview', src: mediaUrl(item.imageUrl), alt: item.title,
     }), h('div', { class: 'consumer-payment-main' }, status, qr, number));
-    const start = button('开始体验', () => {
+    const start = button(L('开始体验', 'Start experience'), () => {
       if (working || !order || transferred) return;
       transferred = true;
       const target = characterEntry(order.orderNo, undefined, undefined, inviteCode);
@@ -278,8 +278,8 @@ function paymentEntry(item: Content, kind: ContentKind, inviteCode?: string): En
       else nav.push(target);
     });
     start.hidden = true;
-    const retry = button('核验原订单', () => void update());
-    const cancel = button('取消并核验退款', () => void cancelOrder());
+    const retry = button(L('核验原订单', 'Check original order'), () => void update());
+    const cancel = button(L('取消并核验退款', 'Cancel and check refund'), () => void cancelOrder());
     body.append(panel, h('div', { class: 'consumer-actions' }, start, retry, cancel));
     function syncControls() {
       const canStart = Boolean(order && kind === 'character' && order.paymentStatus === 'paid'
@@ -293,8 +293,8 @@ function paymentEntry(item: Content, kind: ContentKind, inviteCode?: string): En
     }
     function draw(next: OrderView) {
       order = next;
-      if (subtitle && next.durationSeconds !== null) subtitle.textContent = `角色体验 · ${next.durationSeconds}秒 ¥1`;
-      number.textContent = `订单 ${next.orderNo}${next.durationSeconds === null ? '' : ` · ${next.durationSeconds}秒`}`;
+      if (subtitle && next.durationSeconds !== null) subtitle.textContent = L(`角色体验 · ${next.durationSeconds}秒 ¥1`, `Role Play · ${next.durationSeconds}s ¥1`);
+      number.textContent = L(`订单 ${next.orderNo}${next.durationSeconds === null ? '' : ` · ${next.durationSeconds}秒`}`, `Order ${next.orderNo}${next.durationSeconds === null ? '' : ` · ${next.durationSeconds}s`}`);
       const svg = next.paymentQrSvg ?? next.pickupQrSvg;
       if (svg !== lastSvg) {
         if (qrUrl) URL.revokeObjectURL(qrUrl);
@@ -303,15 +303,15 @@ function paymentEntry(item: Content, kind: ContentKind, inviteCode?: string): En
         qr.hidden = !qrUrl;
         if (qrUrl) qr.src = qrUrl;
       }
-      qr.alt = next.paymentStatus === 'paid' ? '购买链接领取二维码' : '微信付款二维码';
-      status.textContent = next.refundStatus === 'success' ? '已原路退款' :
-        next.refundStatus === 'attention' ? '退款需人工处理，请联系工作人员' :
-        next.refundStatus !== 'none' ? '已申请原路退款，正在核验到账' :
-        next.fulfillmentStatus === 'completed' ? (kind === 'online' ? '已领取购买链接' : '体验已结束') :
-        ['failed', 'cancelled'].includes(next.fulfillmentStatus) ? '订单已结束，正在核验付款与退款' :
-        next.paymentStatus === 'closed' ? '订单已关闭' :
-        next.paymentStatus === 'paid' ? (kind === 'online' ? '付款成功，请用手机再扫此码领取购买链接' : '付款成功，可以开始体验') :
-        next.paymentQrSvg ? '请用微信扫码付款 ¥1' : '付款状态待核验，请勿重复付款';
+      qr.alt = next.paymentStatus === 'paid' ? L('购买链接领取二维码', 'Purchase link QR code') : L('微信付款二维码', 'WeChat payment QR code');
+      status.textContent = next.refundStatus === 'success' ? L('已原路退款', 'Refunded to your original payment method') :
+        next.refundStatus === 'attention' ? L('退款需人工处理，请联系工作人员', 'Your refund needs manual handling. Please contact a staff member.') :
+        next.refundStatus !== 'none' ? L('已申请原路退款，正在核验到账', 'Refund requested. Checking when it reaches your original payment method.') :
+        next.fulfillmentStatus === 'completed' ? (kind === 'online' ? L('已领取购买链接', 'Purchase link claimed') : L('体验已结束', 'Experience ended')) :
+        ['failed', 'cancelled'].includes(next.fulfillmentStatus) ? L('订单已结束，正在核验付款与退款', 'Order ended. Checking payment and refund status.') :
+        next.paymentStatus === 'closed' ? L('订单已关闭', 'Order closed') :
+        next.paymentStatus === 'paid' ? (kind === 'online' ? L('付款成功，请用手机再扫此码领取购买链接', 'Payment complete. Scan again with your phone to claim the purchase link.') : L('付款成功，可以开始体验', 'Payment complete. You can start the experience.')) :
+        next.paymentQrSvg ? L('请用微信扫码付款 ¥1', 'Scan with WeChat to pay ¥1') : L('付款状态待核验，请勿重复付款', 'Payment is being verified. Please do not pay again.');
       if (isTerminal(next)) {
         removePendingRaw();
         stopPolling();

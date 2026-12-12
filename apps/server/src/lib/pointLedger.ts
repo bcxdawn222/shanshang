@@ -2,7 +2,7 @@ import { toPoints } from './points.js';
 import type { Db } from '../payments/types.ts';
 
 export interface ConsumptionItem {
-  id: number; merchantId: number; brandName: string; type: string;
+  id: number; merchantId: number; brandName: string; type: string; source: 'online_recharge' | null;
   amount: number; amountMilli: number; balanceAfter: number;
   garmentId: number | null; garmentTitle: string | null; garmentImageUrl: string | null;
   garmentGender: 'female' | 'male' | 'kid' | null; deviceId: number | null;
@@ -10,7 +10,7 @@ export interface ConsumptionItem {
   settledAt: number; segmentCount: number; consumedPoints: number | null;
 }
 interface LedgerRow {
-  id: number; merchant_id: number; brand_name: string; type: string; amount_milli: number;
+  id: number; merchant_id: number; brand_name: string; type: string; amount_milli: number; online_recharge: number;
   balance_after_milli: number; garment_id: number | null; garment_title: string | null;
   image_key: string | null; gender: ConsumptionItem['garmentGender']; device_id: number | null;
   duration_ms: number | null; note: string; created_at: number; occurred_at: number; segment_count: number;
@@ -58,6 +58,7 @@ const filter = `WHERE (? IS NULL OR l.type=?) AND (? IS NULL OR l.device_id=?)
 function ledgerView(row: LedgerRow): ConsumptionItem {
   return {
     id: row.id, merchantId: row.merchant_id, brandName: row.brand_name, type: row.type,
+    source: row.online_recharge ? 'online_recharge' : null,
     amount: toPoints(row.amount_milli), amountMilli: row.amount_milli, balanceAfter: toPoints(row.balance_after_milli),
     garmentId: row.garment_id, garmentTitle: row.garment_title, garmentImageUrl: row.image_key ? `media/${row.image_key}` : null, garmentGender: row.gender,
     deviceId: row.device_id, durationMs: row.duration_ms, note: row.note,
@@ -72,7 +73,8 @@ export function queryLedger(db: Db, { merchantId = null, deviceId = null, type =
     deviceOwnerId, deviceOwnerId, garmentOwnerId, garmentOwnerId];
   const total = db.prepare<{ total: number }>(`${cte} SELECT COUNT(*) AS total FROM entries l ${filter}`).get(...args);
   if (!total) throw new Error('Ledger count unavailable');
-  const rows = db.prepare<LedgerRow>(`${cte} SELECT l.*,m.brand_name,g.title AS garment_title,g.image_key,g.gender
+  const rows = db.prepare<LedgerRow>(`${cte} SELECT l.*,m.brand_name,g.title AS garment_title,g.image_key,g.gender,
+    EXISTS(SELECT 1 FROM recharge_order r WHERE r.ledger_id=l.id) AS online_recharge
     FROM entries l JOIN merchant m ON m.account_id=l.merchant_id LEFT JOIN garment g ON g.id=l.garment_id
     ${filter} ORDER BY l.id DESC LIMIT ? OFFSET ?`).all(...args, pageSize, offset);
   return { items: rows.map(ledgerView), total: total.total };

@@ -23,6 +23,27 @@ test('支付闭环：签名下单、加密通知、重复通知与查单只产�
   assert.equal(recon.json().items[0].diffMilli, 0);
 });
 
+test('ledger endpoints distinguish online recharges from manual credits in both views', async t => {
+  const s = await setupPayment(); t.after(() => s.close());
+  const order = await s.create();
+  assert.equal((await s.notify(s.notification(order.orderNo))).statusCode, 204);
+  const onlineId = s.h.db.prepare('SELECT ledger_id FROM recharge_order WHERE order_no=?').pluck().get(order.orderNo);
+  const credit = await s.inject('POST', `/api/admin/merchants/${s.merchant.id}/points`, s.admin,
+    { type: 'add', amount: 3, note: `在线充值 ${order.orderNo}` });
+  assert.equal(credit.statusCode, 200, credit.body);
+  for (const [role, cookie] of [['admin', s.admin], ['merchant', s.merchant.cookie]]) {
+    for (const view of ['raw', 'sessions']) {
+      const res = await s.inject('GET', `/api/${role}/points/ledger?view=${view}&type=ADMIN_ADD`, cookie);
+      assert.equal(res.statusCode, 200, res.body);
+      const { items, total } = res.json();
+      assert.equal(total, 2);
+      assert.deepEqual(items.map(row => [row.type, row.source]), [['ADMIN_ADD', null], ['ADMIN_ADD', 'online_recharge']]);
+      assert.equal(items[1].id, onlineId);
+      assert.equal(items[0].note, items[1].note);
+    }
+  }
+});
+
 test('签名错误、探测签名、过期时间、公钥编号错误、密文篡改不得到账', async t => {
   const s = await setupPayment(); t.after(() => s.close());
   const o = await s.create();

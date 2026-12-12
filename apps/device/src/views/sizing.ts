@@ -42,16 +42,10 @@ const SKELETON_EDGES: readonly [number, number][] = [
 ];
 
 function confidenceLabel(level: string): string {
-  if (isEn()) {
-    if (level === 'high') return 'High Confidence';
-    if (level === 'medium') return 'Medium';
-    if (level === 'low') return 'Reference Only';
-    return 'No Exact Size';
-  }
-  if (level === 'high') return '高置信度';
-  if (level === 'medium') return '中置信度';
-  if (level === 'low') return '仅供参考';
-  return '暂无确定码';
+  if (level === 'high') return L('高置信度', 'High confidence');
+  if (level === 'medium') return L('中置信度', 'Medium confidence');
+  if (level === 'low') return L('仅供参考', 'Reference only');
+  return L('暂无确定码', 'No exact size');
 }
 
 export function openSizing(nav: Navigation) {

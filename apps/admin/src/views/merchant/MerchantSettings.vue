@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { at } from '../../i18n';
 import { ArrowRight, ChatDotRound, Coin, EditPen, Key, Phone, Present, Sunny } from '@element-plus/icons-vue';
 import { computed, onMounted, ref } from 'vue';
 import { useRouter } from 'vue-router';
@@ -13,15 +14,15 @@ onMounted(async () => {
   catch (error) { console.warn('[settings] 无法读取积分结算方式', error); }
 });
 const groups = computed(() => [
-  { title: '账号与积分', items: [
-    { title: '修改昵称与店铺资料', icon: EditPen, path: '/merchant/profile' },
-    { title: '修改密码', icon: Key, path: '/merchant/password' },
-    { title: sponsored.value ? '试穿消耗' : '积分充值与流水', icon: Coin, path: '/merchant/points' },
+  { title: at('账号与积分', 'Account and points'), items: [
+    { title: at('修改昵称与店铺资料', 'Edit nickname and store details'), icon: EditPen, path: '/merchant/profile' },
+    { title: at('修改密码', 'Change password'), icon: Key, path: '/merchant/password' },
+    { title: sponsored.value ? at('试穿消耗', 'Try-on consumption') : at('积分充值与流水', 'Recharge and points ledger'), icon: Coin, path: '/merchant/points' },
   ] },
-  { title: '服务与支持', items: [
-    { title: '留言反馈', icon: ChatDotRound, path: '/merchant/feedback' },
-    { title: '打赏作者', icon: Present, path: '/merchant/tip' },
-    { title: '帮助 / 联系我们', icon: Phone, path: '/merchant/contact' },
+  { title: at('服务与支持', 'Service and support'), items: [
+    { title: at('留言反馈', 'Feedback'), icon: ChatDotRound, path: '/merchant/feedback' },
+    { title: at('打赏作者', 'Tip the creator'), icon: Present, path: '/merchant/tip' },
+    { title: at('帮助 / 联系我们', 'Help / Contact us'), icon: Phone, path: '/merchant/contact' },
   ] },
 ]);
 function changeTheme(value: boolean) {
@@ -40,10 +41,10 @@ function changeTheme(value: boolean) {
       </button>
     </section>
     <section class="settings-group">
-      <h2>显示偏好</h2>
+      <h2>{{ at('显示偏好', 'Display preferences') }}</h2>
       <div class="settings-theme">
-        <el-icon><Sunny /></el-icon><label for="merchant-dark-mode">深色模式</label>
-        <el-switch id="merchant-dark-mode" :model-value="merchantTheme === 'dark'" aria-label="设置深色模式"
+        <el-icon><Sunny /></el-icon><label for="merchant-dark-mode">{{ at('深色模式', 'Dark mode') }}</label>
+        <el-switch id="merchant-dark-mode" :model-value="merchantTheme === 'dark'" :aria-label="at('设置深色模式', 'Set dark mode')"
           @change="changeTheme" />
       </div>
     </section>

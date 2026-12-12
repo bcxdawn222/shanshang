@@ -39,10 +39,10 @@ const typeLabel = (type: ConsumptionItem['type']) => ({
       <template #default="{ row }">{{ row.balanceAfter === undefined ? '—' : fmtPoints(row.balanceAfter) }}</template>
     </el-table-column>
     <el-table-column :label="at('类型 / 变动', 'Type / Change')" min-width="160">
-      <template #default="{ row }">{{ typeLabel(row.type) }} · {{ fmtPoints(row.amount, true) }}</template>
+      <template #default="{ row }">{{ row.source === 'online_recharge' ? at('在线充值', 'Online recharge') : typeLabel(row.type) }} · {{ fmtPoints(row.amount, true) }}</template>
     </el-table-column>
     <el-table-column :label="at('备注', 'Note')" min-width="120">
-      <template #default="{ row }">{{ row.note?.startsWith('在线充值 ') ? at(row.note, row.note.replace(/^在线充值 /, 'Online recharge ')) : row.note || '—' }}</template>
+      <template #default="{ row }">{{ row.source === 'online_recharge' && row.note?.startsWith('在线充值 ') ? at(row.note, row.note.replace(/^在线充值 /, 'Online recharge ')) : row.note || '—' }}</template>
     </el-table-column>
   </el-table>
 </template>

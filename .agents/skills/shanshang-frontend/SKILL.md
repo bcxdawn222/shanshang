@@ -46,3 +46,7 @@ cd apps/admin && npm run dev       # Frontend dev (apps/admin)
 cd apps/admin && npm run build     # Frontend build (apps/admin)
 cd apps/admin && npm run preview   # Frontend preview (apps/admin)
 ```
+
+## Tools
+
+- `node scripts/dev/localize-ui.mjs --list <files...>`: 批量检查 Vue 或 TypeScript 界面文案. 用 --preview、--apply 或 --check 加译文 JSON 和文件路径，仅处理 JSON 已列出的文案。.

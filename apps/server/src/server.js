@@ -23,7 +23,11 @@ const app = await buildApp({ config, db, logger: {
 } });
 
 process.on('uncaughtExceptionMonitor', (err, origin) => {
-  app.log.fatal({ origin, error: err instanceof Error ? redact(err.message) : undefined }, 'fatal process error');
+  app.log.fatal({
+    origin,
+    error: err instanceof Error ? redact(err.message) : undefined,
+    stack: err instanceof Error && typeof err.stack === 'string' ? redact(err.stack, 4096) : undefined,
+  }, 'fatal process error');
 });
 
 if (process.env.NODE_ENV === 'production') {

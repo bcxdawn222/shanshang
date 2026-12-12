@@ -9,15 +9,16 @@
         preview-teleported
         fit="contain"
         class="qr"
-        alt="打赏收款码"
+        :alt="at('打赏收款码', 'Tip QR code')"
       />
-      <el-empty v-else-if="loaded" :image-size="80" description="管理员尚未上传收款码" />
-      <p class="muted">觉得好用可以扫码打赏作者，金额随意。打赏与积分充值无关，不会增加积分。</p>
+      <el-empty v-else-if="loaded" :image-size="80" :description="at('管理员尚未上传收款码', 'The administrator has not uploaded a tip QR code')" />
+      <p class="muted">{{ at('觉得好用可以扫码打赏作者，金额随意。打赏与积分充值无关，不会增加积分。', 'If you find the app useful, scan to tip the creator any amount. Tips do not add points to your balance.') }}</p>
     </div>
   </el-card>
 </template>
 
 <script setup>
+import { at } from '../../i18n';
 import { onMounted, ref } from 'vue';
 import { api, mediaUrl } from '../../api.js';
 import LoadError from '../../components/LoadError.vue';
@@ -35,7 +36,7 @@ async function load() {
     loaded.value = true;
     loadError.value = '';
   } catch (e) {
-    loadError.value = e.message || '加载失败';
+    loadError.value = e.message || at('加载失败', 'Failed to load');
   } finally {
     loading.value = false;
   }

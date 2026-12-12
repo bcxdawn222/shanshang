@@ -2,22 +2,22 @@
   <div class="redeem">
     <CouponPanel />
     <el-card shadow="never" class="block">
-      <template #header>核销短码</template>
+      <template #header>{{ at('核销短码', 'Redemption code') }}</template>
       <el-form class="lookup" @submit.prevent="lookupByCode">
         <el-input
           v-model.trim="code"
           maxlength="6"
           inputmode="numeric"
-          placeholder="输入顾客出示的 6 位短码"
-          aria-label="核销短码"
+          :placeholder="at('输入顾客出示的 6 位短码', 'Enter the customer’s 6-digit code')"
+          :aria-label="at('核销短码', 'Redemption code')"
           clearable
           class="code-input"
           @input="onCodeInput"
           @clear="onCodeInput('')"
         />
-        <el-button type="primary" native-type="submit" :loading="looking" :disabled="redeeming">查询</el-button>
+        <el-button type="primary" native-type="submit" :loading="looking" :disabled="redeeming">{{ at('查询', 'Look up') }}</el-button>
       </el-form>
-      <p class="muted tip">也可以用已登录的手机扫顾客快照页底部的“商家核销”，打开后直接确认。</p>
+      <p class="muted tip">{{ at('也可以用已登录的手机扫顾客快照页底部的“商家核销”，打开后直接确认。', 'You can also scan the merchant redemption code at the bottom of the customer\'s snapshot page with a signed-in phone and confirm there.') }}</p>
 
       <div v-if="snap" v-loading="looking" class="snap">
         <el-image
@@ -27,27 +27,27 @@
           preview-teleported
           fit="cover"
           class="thumb"
-          alt="试穿快照"
+          :alt="at('试穿快照', 'Try-on snapshot')"
         />
-        <div v-else class="thumb empty">图片已清理</div>
+        <div v-else class="thumb empty">{{ at('图片已清理', 'Image removed') }}</div>
         <el-descriptions :column="1" border class="desc">
-          <el-descriptions-item label="编号">{{ snap.id }}</el-descriptions-item>
-          <el-descriptions-item label="短码">{{ snap.code }}</el-descriptions-item>
-          <el-descriptions-item label="服饰">{{ snap.garmentTitle || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="生成时间">{{ fmtTime(snap.createdAt) }}</el-descriptions-item>
-          <el-descriptions-item label="过期时间">{{ fmtTime(snap.expiresAt) }}</el-descriptions-item>
-          <el-descriptions-item label="状态">
+          <el-descriptions-item :label="at('编号', 'ID')">{{ snap.id }}</el-descriptions-item>
+          <el-descriptions-item :label="at('短码', 'Code')">{{ snap.code }}</el-descriptions-item>
+          <el-descriptions-item :label="at('服饰', 'Garment')">{{ snap.garmentTitle || '-' }}</el-descriptions-item>
+          <el-descriptions-item :label="at('生成时间', 'Created at')">{{ fmtTime(snap.createdAt) }}</el-descriptions-item>
+          <el-descriptions-item :label="at('过期时间', 'Expires at')">{{ fmtTime(snap.expiresAt) }}</el-descriptions-item>
+          <el-descriptions-item :label="at('状态', 'Status')">
             <el-tag :type="SNAPSHOT_STATE_TAG[snap.state]">{{ SNAPSHOT_STATE_TEXT[snap.state] || snap.state }}</el-tag>
-            <span v-if="snap.redeemedAt" class="muted" style="margin-left: 8px">{{ fmtTime(snap.redeemedAt) }} 核销</span>
+            <span v-if="snap.redeemedAt" class="muted" style="margin-left: 8px">{{ fmtTime(snap.redeemedAt) }} {{ at('核销', 'Redeem') }}</span>
           </el-descriptions-item>
-          <el-descriptions-item v-if="snap.coupon" label="优惠券">
+          <el-descriptions-item v-if="snap.coupon" :label="at('优惠券', 'Coupon')">
             {{ snap.coupon.name }} · {{ snap.coupon.rule }}
           </el-descriptions-item>
-          <el-descriptions-item v-if="snap.coupon" label="券有效期">{{ fmtTime(snap.coupon.expiresAt) }}</el-descriptions-item>
+          <el-descriptions-item v-if="snap.coupon" :label="at('券有效期', 'Coupon validity')">{{ fmtTime(snap.coupon.expiresAt) }}</el-descriptions-item>
         </el-descriptions>
         <div v-if="snap.coupon" class="order-amount">
-          <label for="redeem-order-amount">实际订单金额（元）</label>
-          <el-input-number id="redeem-order-amount" v-model="orderAmount" :min="0" :max="1000000" :precision="2" placeholder="请输入实付金额" aria-label="实际订单金额" />
+          <label for="redeem-order-amount">{{ at('实际订单金额（元）', 'Order amount paid (CNY)') }}</label>
+          <el-input-number id="redeem-order-amount" v-model="orderAmount" :min="0" :max="1000000" :precision="2" :placeholder="at('请输入实付金额', 'Enter the amount paid')" :aria-label="at('实际订单金额', 'Order amount paid')" />
         </div>
         <el-button
           type="primary"
@@ -57,7 +57,7 @@
           :loading="redeeming"
           @click="redeem"
         >
-          {{ snap.state !== 'valid' ? SNAPSHOT_STATE_TEXT[snap.state] || '不可核销' : couponExpired ? '优惠券已过期' : '确认核销' }}
+          {{ snap.state !== 'valid' ? SNAPSHOT_STATE_TEXT[snap.state] || at('不可核销', 'Cannot redeem') : couponExpired ? at('优惠券已过期', 'Coupon expired') : at('确认核销', 'Confirm redemption') }}
         </el-button>
       </div>
     </el-card>
@@ -65,18 +65,18 @@
     <el-card shadow="never">
       <template #header>
         <div class="page-head" style="margin: 0">
-          <span>核销明细记录</span>
-          <el-button size="small" @click="loadRecords">刷新</el-button>
+          <span>{{ at('核销明细记录', 'Redemption history') }}</span>
+          <el-button size="small" @click="loadRecords">{{ at('刷新', 'Refresh') }}</el-button>
         </div>
       </template>
       <div class="filters">
         <el-date-picker
           v-model="rFilter.range"
           type="daterange"
-          range-separator="至"
-          start-placeholder="开始日期"
-          end-placeholder="结束日期"
-          aria-label="按日期范围筛选扫码和核销"
+          :range-separator="at('至', 'to')"
+          :start-placeholder="at('开始日期', 'Start date')"
+          :end-placeholder="at('结束日期', 'End date')"
+          :aria-label="at('按日期范围筛选扫码和核销', 'Filter scans and redemptions by date range')"
           class="range"
           @change="onFilter"
         />
@@ -84,37 +84,37 @@
           v-model.trim="rFilter.keyword"
           maxlength="50"
           clearable
-          placeholder="服饰名关键字"
-          aria-label="按服饰名搜索"
+          :placeholder="at('服饰名关键字', 'Garment name keyword')"
+          :aria-label="at('按服饰名搜索', 'Search by garment name')"
           class="kw"
           @keyup.enter="onFilter"
           @clear="onFilter"
         />
-        <el-button @click="onFilter">搜索</el-button>
-        <el-button :loading="exporting" @click="onExport">导出</el-button>
+        <el-button @click="onFilter">{{ at('搜索', 'Search') }}</el-button>
+        <el-button :loading="exporting" @click="onExport">{{ at('导出', 'Export') }}</el-button>
       </div>
       <p v-if="!rError && scannedTotal !== null" class="muted record-totals">
-        <span>已扫码 <strong>{{ scannedTotal }}</strong></span>
-        <span>已核销 <strong>{{ total }}</strong></span>
+        <span>{{ at('已扫码', 'Scanned') }} <strong>{{ scannedTotal }}</strong></span>
+        <span>{{ at('已核销', 'Redeemed') }} <strong>{{ total }}</strong></span>
       </p>
       <LoadError v-if="rError" :message="rError" :loading="rLoading" @retry="loadRecords" />
-      <el-table v-else v-loading="rLoading" :data="records" border stripe empty-text="暂无核销记录">
-        <el-table-column label="核销时间" width="150" class-name="num">
+      <el-table v-else v-loading="rLoading" :data="records" border stripe :empty-text="at('暂无核销记录', 'No redemptions yet')">
+        <el-table-column :label="at('核销时间', 'Redeemed at')" width="150" class-name="num">
           <template #default="{ row }">{{ fmtTime(row.redeemedAt) }}</template>
         </el-table-column>
-        <el-table-column prop="code" label="短码" width="90" align="center" class-name="num" />
-        <el-table-column prop="id" label="编号" width="82" align="center" class-name="num" />
-        <el-table-column label="服饰" min-width="140" show-overflow-tooltip>
+        <el-table-column prop="code" :label="at('短码', 'Code')" width="90" align="center" class-name="num" />
+        <el-table-column prop="id" :label="at('编号', 'ID')" width="82" align="center" class-name="num" />
+        <el-table-column :label="at('服饰', 'Garment')" min-width="140" show-overflow-tooltip>
           <template #default="{ row }">{{ row.garmentTitle || '-' }}</template>
         </el-table-column>
-        <el-table-column label="券名称" min-width="130" show-overflow-tooltip><template #default="{ row }">{{ row.coupon?.name || '服饰优惠' }}</template></el-table-column>
-        <el-table-column label="订单 / 优惠金额" min-width="150"><template #default="{ row }">
+        <el-table-column :label="at('券名称', 'Coupon name')" min-width="130" show-overflow-tooltip><template #default="{ row }">{{ row.coupon?.name || at('服饰优惠', 'Garment discount') }}</template></el-table-column>
+        <el-table-column :label="at('订单 / 优惠金额', 'Order / Discount amount')" min-width="150"><template #default="{ row }">
           {{ row.coupon?.orderFen != null ? `¥${(row.coupon.orderFen / 100).toFixed(2)} / ¥${(row.coupon.discountFen / 100).toFixed(2)}` : '—' }}
         </template></el-table-column>
-        <el-table-column label="核销方式" width="110"><template #default>设备短码</template></el-table-column>
-        <el-table-column label="核销人" width="90"><template #default="{ row }">{{ row.operatorId || '—' }}</template></el-table-column>
-        <el-table-column label="登记状态" width="100"><template #default><el-tag type="success" size="small">已登记</el-tag></template></el-table-column>
-        <el-table-column label="生成时间" width="150" class-name="wide-only num" label-class-name="wide-only">
+        <el-table-column :label="at('核销方式', 'Redemption method')" width="110"><template #default>{{ at('设备短码', 'Device code') }}</template></el-table-column>
+        <el-table-column :label="at('核销人', 'Redeemed by')" width="90"><template #default="{ row }">{{ row.operatorId || '—' }}</template></el-table-column>
+        <el-table-column :label="at('登记状态', 'Registration status')" width="100"><template #default><el-tag type="success" size="small">{{ at('已登记', 'Registered') }}</el-tag></template></el-table-column>
+        <el-table-column :label="at('生成时间', 'Created at')" width="150" class-name="wide-only num" label-class-name="wide-only">
           <template #default="{ row }">{{ fmtTime(row.createdAt) }}</template>
         </el-table-column>
       </el-table>
@@ -135,6 +135,7 @@
 </template>
 
 <script setup>
+import { at } from '../../i18n';
 import { ElMessage } from 'element-plus';
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
@@ -232,7 +233,7 @@ async function lookup(body) {
 function lookupByCode() {
   if (looking.value || redeeming.value || disposed) return;
   if (!/^\d{6}$/.test(code.value)) {
-    ElMessage.warning('请输入 6 位数字短码');
+    ElMessage.warning(at('请输入 6 位数字短码', 'Enter a 6-digit code'));
     return;
   }
   // 手输短码后去掉地址里的 token，避免刷新又查回扫码那张
@@ -247,7 +248,7 @@ async function redeem() {
   const body = { ...target.value };
   if (snap.value?.coupon) {
     if (orderAmount.value === null || typeof orderAmount.value !== 'number' || !Number.isFinite(orderAmount.value) || orderAmount.value < 0) {
-      ElMessage.warning('请填写实际订单金额后再确认核销');
+      ElMessage.warning(at('请填写实际订单金额后再确认核销', 'Enter the order amount paid before confirming redemption'));
       return;
     }
     body.orderFen = Math.round(orderAmount.value * 100);
@@ -258,7 +259,7 @@ async function redeem() {
   try {
     const res = await api('merchant/redeem', { method: 'POST', body });
     if (disposed) return;
-    ElMessage.success('核销成功');
+    ElMessage.success(at('核销成功', 'Redeemed successfully'));
     if (seq === lookupSeq) {
       clock.value = Date.now();
       snap.value = res;
@@ -290,7 +291,7 @@ async function loadRecords() {
     scannedTotal.value = res.scannedTotal ?? null;
     rError.value = '';
   } catch (e) {
-    if (!disposed && seq === recordsSeq) rError.value = e.message || '加载失败';
+    if (!disposed && seq === recordsSeq) rError.value = e.message || at('加载失败', 'Failed to load');
   } finally {
     if (!disposed && seq === recordsSeq) rLoading.value = false;
   }
@@ -323,7 +324,7 @@ async function onExport() {
   if (exporting.value) return;
   exporting.value = true;
   try {
-    await apiDownload('merchant/redemptions/export', { query: filterQuery(), filename: '核销记录.xls' });
+    await apiDownload('merchant/redemptions/export', { query: filterQuery(), filename: at('核销记录.xls', 'Redemption history.xls') });
   } catch (e) {
     ElMessage.error(e.message);
   } finally {

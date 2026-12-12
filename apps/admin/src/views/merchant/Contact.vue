@@ -2,17 +2,17 @@
   <el-card v-loading="loading" shadow="never">
     <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
     <!-- 管理员未配置任何联系方式时给空状态，避免一屏 '-' -->
-    <el-empty v-else-if="loaded && !info.phone && !info.address && !info.wechatQrUrl" :image-size="80" description="管理员尚未配置联系方式" />
+    <el-empty v-else-if="loaded && !info.phone && !info.address && !info.wechatQrUrl" :image-size="80" :description="at('管理员尚未配置联系方式', 'The administrator has not added contact details')" />
     <el-row v-else :gutter="24">
       <el-col :xs="24" :md="14" :lg="16">
         <el-descriptions :column="1" border>
-          <el-descriptions-item label="联系电话">{{ info.phone || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="地址">{{ info.address || '-' }}</el-descriptions-item>
+          <el-descriptions-item :label="at('联系电话', 'Phone')">{{ info.phone || '-' }}</el-descriptions-item>
+          <el-descriptions-item :label="at('地址', 'Address')">{{ info.address || '-' }}</el-descriptions-item>
         </el-descriptions>
       </el-col>
       <el-col :xs="24" :md="10" :lg="8">
         <div class="qr-box">
-          <div class="qr-title">微信二维码</div>
+          <div class="qr-title">{{ at('微信二维码', 'WeChat QR code') }}</div>
           <el-image
             v-if="info.wechatQrUrl"
             :src="mediaUrl(info.wechatQrUrl)"
@@ -20,17 +20,18 @@
             preview-teleported
             fit="contain"
             class="qr"
-            alt="平台微信二维码"
+            :alt="at('平台微信二维码', 'Platform WeChat QR code')"
           />
-          <span v-else class="muted">平台尚未上传</span>
+          <span v-else class="muted">{{ at('平台尚未上传', 'The platform has not uploaded a code') }}</span>
         </div>
       </el-col>
     </el-row>
-    <p class="muted foot-tip">有问题也可以在“留言反馈”里留言，管理员回复后会显示在留言列表里。</p>
+    <p class="muted foot-tip">{{ at('有问题也可以在“留言反馈”里留言，管理员回复后会显示在留言列表里。', 'You can also send a question in Feedback. The administrator’s reply will appear in your message list.') }}</p>
   </el-card>
 </template>
 
 <script setup>
+import { at } from '../../i18n';
 import { onMounted, ref } from 'vue';
 import { api, mediaUrl } from '../../api.js';
 import LoadError from '../../components/LoadError.vue';
@@ -48,7 +49,7 @@ async function load() {
     loaded.value = true;
     loadError.value = '';
   } catch (e) {
-    loadError.value = e.message || '加载失败';
+    loadError.value = e.message || at('加载失败', 'Failed to load');
   } finally {
     loading.value = false;
   }

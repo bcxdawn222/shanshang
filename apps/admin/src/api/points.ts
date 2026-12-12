@@ -4,6 +4,7 @@ import { finite, invalid, isGender, nullableNumber, nullableString, record, type
 export interface ConsumptionItem {
   id: number; createdAt: number; occurredAt: number; settledAt: number; segmentCount: number;
   type: 'ADMIN_ADD' | 'ADMIN_DEDUCT' | 'TRYON_CONSUME' | 'REFUND';
+  source: 'online_recharge' | null;
   garmentId: number | null; garmentTitle: string | null; garmentImageUrl: string | null;
   garmentGender: Gender | null; durationMs: number | null; consumedPoints: number | null;
   /** 被代付商家的流水不带余额 */
@@ -27,7 +28,7 @@ export function isConsumptionItem(value: unknown): value is ConsumptionItem {
   return record(value) && finite(value.id) && finite(value.createdAt) && finite(value.occurredAt) &&
     finite(value.settledAt) && finite(value.segmentCount) &&
     ['ADMIN_ADD', 'ADMIN_DEDUCT', 'TRYON_CONSUME', 'REFUND'].some(type => type === value.type) &&
-    nullableNumber(value.garmentId) && nullableString(value.garmentTitle) && nullableString(value.garmentImageUrl) &&
+    (value.source === 'online_recharge' || value.source === null) && nullableNumber(value.garmentId) && nullableString(value.garmentTitle) && nullableString(value.garmentImageUrl) &&
     (value.garmentGender === null || isGender(value.garmentGender)) && nullableNumber(value.durationMs) &&
     nullableNumber(value.consumedPoints) && finite(value.amount) && (value.balanceAfter === undefined || finite(value.balanceAfter)) &&
     nullableNumber(value.deviceId);

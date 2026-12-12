@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { at } from '../../i18n';
 import { computed, onMounted, ref } from 'vue';
 import { Refresh } from '@element-plus/icons-vue';
 import { useRouter } from 'vue-router';
@@ -20,15 +21,15 @@ const error = ref('');
 const pointsError = ref('');
 const garmentsError = ref('');
 const reportError = ref('');
-const statusLabels: Record<string, string> = { approved: '已通过', pending: '待审核', rejected: '已驳回', disabled: '已停用' };
-const metrics = [
-  { key: 'tryonCount', label: '服饰试穿次数', duration: false },
-  { key: 'tryonMs', label: '服饰试穿时长', duration: true },
-  { key: 'brandClicks', label: '品牌点击次数', duration: false },
-  { key: 'recommendCount', label: 'AI 推荐次数', duration: false },
-  { key: 'redeemCount', label: '核销件数', duration: false },
-] as const;
-const comparisons = computed(() => metrics.map(metric => {
+const statusLabels = computed<Record<string, string>>(() => ({ approved: at('已通过', 'Approved'), pending: at('待审核', 'Pending review'), rejected: at('已驳回', 'Rejected'), disabled: at('已停用', 'Disabled') }));
+const metrics = computed(() => [
+  { key: 'tryonCount', label: at('服饰试穿次数', 'Garment try-ons'), duration: false },
+  { key: 'tryonMs', label: at('服饰试穿时长', 'Garment try-on time'), duration: true },
+  { key: 'brandClicks', label: at('品牌点击次数', 'Brand clicks'), duration: false },
+  { key: 'recommendCount', label: at('AI 推荐次数', 'AI recommendations'), duration: false },
+  { key: 'redeemCount', label: at('核销件数', 'Items redeemed'), duration: false },
+] as const);
+const comparisons = computed(() => metrics.value.map(metric => {
   const days = report.value?.daily ?? [];
   const previous = days.at(-2)?.[metric.key] ?? 0;
   const today = days.at(-1)?.[metric.key] ?? 0;
@@ -61,12 +62,12 @@ async function reload(refreshSummary = false) {
     const [p, g, r] = await Promise.allSettled([getMerchantPoints(), getMerchantGarments(), getMerchantReport(from, to)]);
     if (seq !== loadSeq) return;
     if (p.status === 'fulfilled') points.value = p.value;
-    else { points.value = undefined; pointsError.value = p.reason instanceof Error ? p.reason.message : '积分加载失败'; }
+    else { points.value = undefined; pointsError.value = p.reason instanceof Error ? p.reason.message : at('积分加载失败', 'Failed to load points'); }
     if (g.status === 'fulfilled') garments.value = g.value;
-    else { garments.value = undefined; garmentsError.value = g.reason instanceof Error ? g.reason.message : '服饰加载失败'; }
+    else { garments.value = undefined; garmentsError.value = g.reason instanceof Error ? g.reason.message : at('服饰加载失败', 'Failed to load garments'); }
     if (r.status === 'fulfilled') report.value = r.value;
-    else { report.value = undefined; reportError.value = r.reason instanceof Error ? r.reason.message : '统计加载失败'; }
-  } catch (cause) { if (seq === loadSeq) error.value = cause instanceof Error ? cause.message : '账号加载失败'; }
+    else { report.value = undefined; reportError.value = r.reason instanceof Error ? r.reason.message : at('统计加载失败', 'Failed to load stats'); }
+  } catch (cause) { if (seq === loadSeq) error.value = cause instanceof Error ? cause.message : at('账号加载失败', 'Failed to load account'); }
   finally { if (seq === loadSeq) loading.value = false; }
 }
 onMounted(() => void reload(false));
@@ -75,56 +76,56 @@ onMounted(() => void reload(false));
 <template>
   <div class="merchant-overview" v-loading="loading">
     <div class="overview-toolbar">
-      <span class="muted">近 7 日经营数据 · 北京时间</span>
-      <el-button :icon="Refresh" :loading="loading" @click="reload(true)">刷新</el-button>
+      <span class="muted">{{ at('近 7 日经营数据 · 北京时间', 'Last 7 days · Beijing time') }}</span>
+      <el-button :icon="Refresh" :loading="loading" @click="reload(true)">{{ at('刷新', 'Refresh') }}</el-button>
     </div>
     <LoadError v-if="error" :message="error" :loading="loading" @retry="reload(true)" />
     <template v-else-if="account">
       <el-result v-if="account.status !== 'approved'" :icon="account.status === 'pending' ? 'info' : 'warning'"
-        :title="`账号${statusLabels[account.status] || account.status}`"
-        :sub-title="account.merchant.reviewNote || '审核通过后即可管理服饰和查看经营数据。'" />
+        :title="at(`账号${statusLabels[account.status] || account.status}`, `Account: ${statusLabels[account.status] || account.status}`)"
+        :sub-title="account.merchant.reviewNote || at('审核通过后即可管理服饰和查看经营数据。', 'Once approved, you can manage garments and view your stats.')" />
       <SubscriptionSummary v-if="account.status === 'approved'" :key="summaryKey" />
       <div class="overview-grid">
         <section class="overview-panel">
-          <h2>账号信息</h2>
+          <h2>{{ at('账号信息', 'Account information') }}</h2>
           <dl class="account-facts">
-            <div><dt>品牌名称</dt><dd>{{ account.merchant.brandName }}</dd></div>
-            <div><dt>账号状态</dt><dd>{{ statusLabels[account.status] || account.status }}</dd></div>
-            <div><dt>服饰格位</dt><dd>{{ account.status !== 'approved' ? '—' : `${displayCount ?? '待加载'} / ${account.merchant.slotQuota === 0 ? '不限' : account.merchant.slotQuota}` }}</dd></div>
-            <div><dt>积分余额</dt><dd>{{ account.status !== 'approved' ? '—' : !points ? '待加载' : points.sponsored || points.balance === null ? '平台结算' : fmtPoints(points.balance) }}</dd></div>
-            <div><dt>试穿总时长</dt><dd>{{ account.status !== 'approved' ? '—' : points ? fmtDuration(points.usageMs) : '待加载' }}</dd></div>
-            <div><dt>店铺位置</dt><dd>{{ account.merchant.shopLocation || '未填写' }}</dd></div>
+            <div><dt>{{ at('品牌名称', 'Brand name') }}</dt><dd>{{ account.merchant.brandName }}</dd></div>
+            <div><dt>{{ at('账号状态', 'Account status') }}</dt><dd>{{ statusLabels[account.status] || account.status }}</dd></div>
+            <div><dt>{{ at('服饰格位', 'Garment slots') }}</dt><dd>{{ account.status !== 'approved' ? '—' : at(`${displayCount ?? '待加载'} / ${account.merchant.slotQuota === 0 ? '不限' : account.merchant.slotQuota}`, `${displayCount ?? 'Loading'} / ${account.merchant.slotQuota === 0 ? 'Unlimited' : account.merchant.slotQuota}`) }}</dd></div>
+            <div><dt>{{ at('积分余额', 'Points balance') }}</dt><dd>{{ account.status !== 'approved' ? '—' : !points ? at('待加载', 'Loading') : points.sponsored || points.balance === null ? at('平台结算', 'Billed to platform') : fmtPoints(points.balance) }}</dd></div>
+            <div><dt>{{ at('试穿总时长', 'Total try-on time') }}</dt><dd>{{ account.status !== 'approved' ? '—' : points ? fmtDuration(points.usageMs) : at('待加载', 'Loading') }}</dd></div>
+            <div><dt>{{ at('店铺位置', 'Store location') }}</dt><dd>{{ account.merchant.shopLocation || at('未填写', 'Not provided') }}</dd></div>
           </dl>
           <LoadError v-if="pointsError" :message="pointsError" @retry="reload(true)" />
           <div v-if="account.status === 'approved'" class="panel-actions">
-            <el-button v-if="!points?.sponsored" link type="primary" class="panel-action" @click="router.push('/merchant/points')">积分充值</el-button>
-            <el-button link class="panel-action" @click="router.push('/merchant/profile')">修改资料</el-button>
+            <el-button v-if="!points?.sponsored" link type="primary" class="panel-action" @click="router.push('/merchant/points')">{{ at('积分充值', 'Recharge points') }}</el-button>
+            <el-button link class="panel-action" @click="router.push('/merchant/profile')">{{ at('修改资料', 'Edit profile') }}</el-button>
           </div>
         </section>
         <section class="overview-panel">
-          <h2>待办提醒</h2>
+          <h2>{{ at('待办提醒', 'To-do reminders') }}</h2>
           <LoadError v-if="garmentsError" :message="garmentsError" @retry="reload" />
           <div v-if="points?.hidden" class="todo-row">
-            <div><strong>余额不足</strong><p>低于 {{ fmtPoints(points.hideThreshold) }} 积分，服饰已暂停展示</p></div>
-            <el-button link type="primary" class="todo-action" @click="router.push('/merchant/points')">充值</el-button>
+            <div><strong>{{ at('余额不足', 'Low balance') }}</strong><p>{{ at('低于', 'Below') }} {{ fmtPoints(points.hideThreshold) }} {{ at('积分，服饰已暂停展示', 'points. Garments are hidden on devices.') }}</p></div>
+            <el-button link type="primary" class="todo-action" @click="router.push('/merchant/points')">{{ at('充值', 'Recharge') }}</el-button>
           </div>
           <div v-if="rejected" class="todo-row">
-            <div><strong>服饰未通过</strong><p>{{ rejected }} 件服饰待处理</p></div>
-            <el-button link type="primary" class="todo-action" @click="router.push('/merchant/garments?status=rejected')">查看</el-button>
+            <div><strong>{{ at('服饰未通过', 'Garments rejected') }}</strong><p>{{ rejected }} {{ at('件服饰待处理', 'garment(s) need attention') }}</p></div>
+            <el-button link type="primary" class="todo-action" @click="router.push('/merchant/garments?status=rejected')">{{ at('查看', 'View') }}</el-button>
           </div>
           <div v-if="reviewing" class="todo-row">
-            <div><strong>服饰训练中</strong><p>{{ reviewing }} 件服饰等待训练完成</p></div>
-            <el-button link type="primary" class="todo-action" @click="router.push('/merchant/garments?status=reviewing')">查看</el-button>
+            <div><strong>{{ at('服饰训练中', 'Garments in training') }}</strong><p>{{ reviewing }} {{ at('件服饰等待训练完成', 'garment(s) awaiting training') }}</p></div>
+            <el-button link type="primary" class="todo-action" @click="router.push('/merchant/garments?status=reviewing')">{{ at('查看', 'View') }}</el-button>
           </div>
           <el-empty v-if="!loading && !hasTodo && !garmentsError && !pointsError && account.status === 'approved'"
-            description="暂无待办事项" :image-size="48" />
-          <p v-if="account.status !== 'approved'" class="muted">账号审核通过后显示待办事项</p>
+            :description="at('暂无待办事项', 'Nothing to do')" :image-size="48" />
+          <p v-if="account.status !== 'approved'" class="muted">{{ at('账号审核通过后显示待办事项', 'To-do items appear after account approval') }}</p>
         </section>
         <section class="overview-panel">
-          <h2>经营对比表</h2>
+          <h2>{{ at('经营对比表', 'Business comparison') }}</h2>
           <LoadError v-if="reportError" :message="reportError" @retry="reload" />
           <table v-else-if="report" class="comparison-table">
-            <thead><tr><th>数据指标</th><th>昨日</th><th>今日</th><th>变化</th></tr></thead>
+            <thead><tr><th>{{ at('数据指标', 'Metric') }}</th><th>{{ at('昨日', 'Yesterday') }}</th><th>{{ at('今日', 'Today') }}</th><th>{{ at('变化', 'Change') }}</th></tr></thead>
             <tbody><tr v-for="item in comparisons" :key="item.key">
               <th>{{ item.label }}</th>
               <td>{{ item.duration ? fmtDuration(item.previous) : item.previous }}</td>
@@ -132,28 +133,28 @@ onMounted(() => void reload(false));
               <td :class="{ increase: item.change > 0 }">{{ item.change > 0 ? '+' : item.change < 0 ? '−' : '' }}{{ item.duration ? fmtDuration(Math.abs(item.change)) : Math.abs(item.change) }}</td>
             </tr></tbody>
           </table>
-          <p v-else-if="!loading" class="muted">暂无统计数据</p>
+          <p v-else-if="!loading" class="muted">{{ at('暂无统计数据', 'No stats yet') }}</p>
         </section>
         <section class="overview-panel">
-          <h2>热门款数据表 <span>近 7 日前三</span></h2>
-          <p v-if="reportError" class="muted">统计暂不可用</p>
+          <h2>{{ at('热门款数据表', 'Top styles') }} <span>{{ at('近 7 日前三', 'Top 3 in the last 7 days') }}</span></h2>
+          <p v-if="reportError" class="muted">{{ at('统计暂不可用', 'Stats currently unavailable') }}</p>
           <ol v-else-if="popular.length" class="popular-list">
             <li v-for="(item, index) in popular" :key="item.garmentId">
               <span class="rank">{{ index + 1 }}</span>
               <img v-if="garmentMap.get(item.garmentId)" :src="mediaUrl(garmentMap.get(item.garmentId)?.imagePath)"
                 :alt="item.garmentTitle" loading="lazy" />
-              <div class="popular-title"><strong :title="item.garmentTitle">{{ item.garmentTitle || `服饰 #${item.garmentId}` }}</strong>
-                <span>{{ item.tryonCount }} 次试穿 · {{ item.redeemCount }} 件核销</span></div>
+              <div class="popular-title"><strong :title="item.garmentTitle">{{ item.garmentTitle || at(`服饰 #${item.garmentId}`, `Garment #${item.garmentId}`) }}</strong>
+                <span>{{ item.tryonCount }} {{ at('次试穿 ·', 'try-ons ·') }} {{ item.redeemCount }} {{ at('件核销', 'redeemed') }}</span></div>
             </li>
           </ol>
-          <el-empty v-else-if="!loading && report" description="暂无试穿记录" :image-size="48" />
+          <el-empty v-else-if="!loading && report" :description="at('暂无试穿记录', 'No try-ons yet')" :image-size="48" />
         </section>
       </div>
       <div v-if="report" class="overview-charts">
-        <section><h2>近 7 日每日试穿次数</h2><StatsChart :data="tryonDays" label="试穿次数" kind="bar" /></section>
-        <section><h2>近 7 日核销趋势</h2><StatsChart :data="redeemDays" label="核销件数" /></section>
+        <section><h2>{{ at('近 7 日每日试穿次数', 'Daily try-ons over the last 7 days') }}</h2><StatsChart :data="tryonDays" :label="at('试穿次数', 'Try-ons')" kind="bar" /></section>
+        <section><h2>{{ at('近 7 日核销趋势', 'Redemptions over the last 7 days') }}</h2><StatsChart :data="redeemDays" :label="at('核销件数', 'Items redeemed')" /></section>
       </div>
-      <div class="overview-footer muted"><span>账号：{{ account.username }}</span><span>注册时间：{{ fmtTime(account.createdAt) }}</span></div>
+      <div class="overview-footer muted"><span>{{ at('账号：', 'Account:') }}{{ account.username }}</span><span>{{ at('注册时间：', 'Registered at:') }}{{ fmtTime(account.createdAt) }}</span></div>
     </template>
     <el-skeleton v-else-if="loading" :rows="8" animated />
   </div>

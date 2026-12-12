@@ -11,7 +11,7 @@ import SubscriptionPanel from '../../components/subscriptions/SubscriptionPanel.
 import SizingStatsPanel from '../../components/sizing/SizingStatsPanel.vue';
 import DeviceUsagePanel from '../../components/DeviceUsagePanel.vue';
 import GarmentFunnelPanel from '../../components/GarmentFunnelPanel.vue';
-import { at } from '../../i18n.ts';
+import { at, trCategoryName, trCollection } from '../../i18n.ts';
 
 const router = useRouter();
 const route = useRoute();
@@ -38,14 +38,14 @@ async function load() {
     if (seq !== loadSeq) return;
     report.value = res; error.value = '';
   }
-  catch (err) { if (seq === loadSeq) { error.value = err instanceof Error ? err.message : '统计加载失败'; report.value = undefined; } }
+  catch (err) { if (seq === loadSeq) { error.value = err instanceof Error ? err.message : at('统计加载失败', 'Failed to load stats'); report.value = undefined; } }
   finally { if (seq === loadSeq) loading.value = false; }
 }
 async function download() {
   if (exporting.value || !report.value || error.value || !range.value?.[0] || !range.value?.[1]) return;
   exporting.value = true;
-  try { await apiDownload('merchant/stats/categories/export', { query: { from: range.value[0], to: range.value[1] }, filename: '分类统计.xls' }); }
-  catch (err) { ElMessage.error(err instanceof Error ? err.message : '导出失败'); }
+  try { await apiDownload('merchant/stats/categories/export', { query: { from: range.value[0], to: range.value[1] }, filename: at('分类统计.xls', 'Category stats.xls') }); }
+  catch (err) { ElMessage.error(err instanceof Error ? err.message : at('导出失败', 'Export failed')); }
   finally { exporting.value = false; }
 }
 watch(view, (next) => {
@@ -67,61 +67,63 @@ onMounted(() => {
     <template v-else>
     <div class="report-toolbar">
       <el-date-picker v-model="range" type="daterange" value-format="YYYY-MM-DD" :clearable="false"
-        range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期" aria-label="统计日期范围" @change="load" />
+        :range-separator="at('至', 'to')" :start-placeholder="at('开始日期', 'Start date')" :end-placeholder="at('结束日期', 'End date')" :aria-label="at('统计日期范围', 'Reporting date range')" @change="load" />
       <div class="report-actions">
-        <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
-        <el-button type="primary" :icon="Download" :loading="exporting" :disabled="!report || Boolean(error)" @click="download">导出 Excel</el-button>
+        <el-button :icon="Refresh" :loading="loading" @click="load">{{ at('刷新', 'Refresh') }}</el-button>
+        <el-button type="primary" :icon="Download" :loading="exporting" :disabled="!report || Boolean(error)" @click="download">{{ at('导出 Excel', 'Export to Excel') }}</el-button>
       </div>
     </div>
     <LoadError v-if="error" :message="error" :loading="loading" @retry="load" />
     <el-skeleton v-else-if="!report" :rows="10" animated />
     <div v-else v-loading="loading">
-      <div class="category-metrics" role="group" aria-label="分类使用次数">
+      <div class="category-metrics" role="group" :aria-label="at('分类使用次数', 'Uses by category')">
         <button v-for="group in report.groups" :key="group.key" type="button" :aria-pressed="selected === group.key"
           :class="{ active: selected === group.key }" @click="selected = group.key">
-          <span>{{ group.label }}<small>试穿次数</small></span><strong>{{ group.count }}</strong>
+          <span>{{ at(group.label, trCollection(group.key)) }}<small>{{ at('试穿次数', 'Try-ons') }}</small></span><strong>{{ group.count }}</strong>
         </button>
       </div>
       <section class="report-detail">
-        <h2>{{ current?.label }}明细</h2>
-        <el-table :data="current?.items || []" max-height="390" empty-text="所选日期范围内暂无记录">
-          <el-table-column label="缩略图" width="90"><template #default="{ row }">
+        <h2>{{ current?.label }}{{ at('明细', 'Breakdown') }}</h2>
+        <el-table :data="current?.items || []" max-height="390" :empty-text="at('所选日期范围内暂无记录', 'No records in the selected date range')">
+          <el-table-column :label="at('缩略图', 'Thumbnail')" width="90"><template #default="{ row }">
             <el-image v-if="row.imagePath" :src="mediaUrl(row.imagePath)" fit="contain" :alt="row.title" class="report-thumb" />
-            <span v-else class="muted">已删除</span>
+            <span v-else class="muted">{{ at('已删除', 'Deleted') }}</span>
           </template></el-table-column>
-          <el-table-column prop="title" label="款式名" min-width="160" show-overflow-tooltip />
-          <el-table-column prop="category" label="分类" min-width="100" />
-          <el-table-column prop="tryonCount" label="试穿次数" width="100" align="right" />
-          <el-table-column prop="clickCount" label="点击次数" width="100" align="right" />
-          <el-table-column label="占比" width="100" align="right"><template #default="{ row }">{{ (row.share * 100).toFixed(1) }}%</template></el-table-column>
-          <el-table-column label="查看详情" width="110"><template #default="{ row }">
-            <el-button link :icon="View" type="primary" @click="detail = row">详情</el-button>
+          <el-table-column prop="title" :label="at('款式名', 'Style name')" min-width="160" show-overflow-tooltip />
+          <el-table-column :label="at('分类', 'Category')" min-width="100">
+            <template #default="{ row }">{{ trCategoryName(row.category) }}</template>
+          </el-table-column>
+          <el-table-column prop="tryonCount" :label="at('试穿次数', 'Try-ons')" width="100" align="right" />
+          <el-table-column prop="clickCount" :label="at('点击次数', 'Clicks')" width="100" align="right" />
+          <el-table-column :label="at('占比', 'Share')" width="100" align="right"><template #default="{ row }">{{ (row.share * 100).toFixed(1) }}%</template></el-table-column>
+          <el-table-column :label="at('查看详情', 'View details')" width="110"><template #default="{ row }">
+            <el-button link :icon="View" type="primary" @click="detail = row">{{ at('详情', 'Details') }}</el-button>
           </template></el-table-column>
         </el-table>
       </section>
       <div class="report-charts">
-        <section><h2>每日试穿趋势</h2>
-          <StatsChart :data="report.daily.map(item => ({ day: item.day, value: item.tryonCount }))" label="试穿次数" />
+        <section><h2>{{ at('每日试穿趋势', 'Daily try-on trends') }}</h2>
+          <StatsChart :data="report.daily.map(item => ({ day: item.day, value: item.tryonCount }))" :label="at('试穿次数', 'Try-ons')" />
         </section>
-        <section><h2>营业时段分布</h2>
+        <section><h2>{{ at('营业时段分布', 'Activity by business hour') }}</h2>
           <StatsChart :data="report.hourly.map(item => ({ day: `${String(item.hour).padStart(2,'0')}:00`, value: item.value }))"
-            kind="bar" label="试穿开始次数" average-label="时均" :x-label="(value: string) => value" />
+            kind="bar" :label="at('试穿开始次数', 'Try-ons started')" :average-label="at('时均', 'Hourly average')" :x-label="(value: string) => value" />
         </section>
       </div>
     </div>
     </template>
-    <el-dialog :model-value="Boolean(detail)" title="款式统计详情" width="520px" class="stats-detail-dialog" @close="detail = undefined">
+    <el-dialog :model-value="Boolean(detail)" :title="at('款式统计详情', 'Style stats')" width="520px" class="stats-detail-dialog" @close="detail = undefined">
       <template v-if="detail">
         <el-image v-if="detail.imagePath" :src="mediaUrl(detail.imagePath)" fit="contain" :alt="detail.title" class="detail-photo" />
         <el-descriptions :column="1" border>
-          <el-descriptions-item label="款式">{{ detail.title }}</el-descriptions-item>
-          <el-descriptions-item label="分类">{{ detail.category }}</el-descriptions-item>
-          <el-descriptions-item label="试穿次数">{{ detail.tryonCount }}</el-descriptions-item>
-          <el-descriptions-item label="点击次数">{{ detail.clickCount }}</el-descriptions-item>
-          <el-descriptions-item label="占比">{{ (detail.share * 100).toFixed(1) }}%</el-descriptions-item>
+          <el-descriptions-item :label="at('款式', 'Style')">{{ detail.title }}</el-descriptions-item>
+          <el-descriptions-item :label="at('分类', 'Category')">{{ detail.category }}</el-descriptions-item>
+          <el-descriptions-item :label="at('试穿次数', 'Try-ons')">{{ detail.tryonCount }}</el-descriptions-item>
+          <el-descriptions-item :label="at('点击次数', 'Clicks')">{{ detail.clickCount }}</el-descriptions-item>
+          <el-descriptions-item :label="at('占比', 'Share')">{{ (detail.share * 100).toFixed(1) }}%</el-descriptions-item>
         </el-descriptions>
         <el-button class="detail-link" type="primary" :disabled="detail.deleted"
-          @click="router.push({ path: '/merchant/garments', query: { garmentId: detail.garmentId } })">查看服饰</el-button>
+          @click="router.push({ path: '/merchant/garments', query: { garmentId: detail.garmentId } })">{{ at('查看服饰', 'View garment') }}</el-button>
       </template>
     </el-dialog>
   </div>

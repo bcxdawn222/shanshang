@@ -4,12 +4,12 @@
     <LoadError v-if="infoError" class="block" :message="infoError" :loading="loading" @retry="loadInfo" />
     <!-- 被代付：不显示余额、展示状态、低积分提醒和任何充值入口，只看自己服饰的试穿消耗 -->
     <template v-else-if="info.sponsored">
-      <el-alert type="info" show-icon :closable="false" class="block" title="试穿积分由平台统一结算" />
+      <el-alert type="info" show-icon :closable="false" class="block" :title="at('试穿积分由平台统一结算', 'Try-on points are billed to the platform')" />
       <ConsumptionSummary :summary="info.summary" />
       <el-row :gutter="16" class="block">
         <el-col :xs="24" :sm="8">
           <el-card v-loading="loading" shadow="never">
-            <div class="stat-title">累计试穿时长</div>
+            <div class="stat-title">{{ at('累计试穿时长', 'Total try-on time') }}</div>
             <div class="stat-value">{{ fmtDuration(info.usageMs) }}</div>
           </el-card>
         </el-col>
@@ -22,42 +22,42 @@
       show-icon
       :closable="false"
       class="block"
-      :title="`余额低于 ${fmtPoints(info.hideThreshold)} 积分，服饰已暂停在设备展示，请充值`"
+      :title="at(`余额低于 ${fmtPoints(info.hideThreshold)} 积分，服饰已暂停在设备展示，请充值`, `Your balance is below ${fmtPoints(info.hideThreshold)} points. Recharge to show garments on devices again.`)"
     />
 
-    <el-alert v-if="info.lowPointsAlert" type="warning" show-icon :closable="false" class="block" :title="`积分仅剩 ${fmtPoints(info.balance)}，请尽快充值`" />
+    <el-alert v-if="info.lowPointsAlert" type="warning" show-icon :closable="false" class="block" :title="at(`积分仅剩 ${fmtPoints(info.balance)}，请尽快充值`, `Only ${fmtPoints(info.balance)} points left. Please recharge soon.`)" />
     <ConsumptionSummary :summary="info.summary" />
     <el-row :gutter="16" class="block">
       <el-col :xs="24" :sm="8">
         <el-card v-loading="loading" shadow="never">
-          <el-statistic title="当前余额（积分）" :value="Number(info.balance ?? 0)" :precision="2" :value-style="info.balance < 0 ? { color: 'var(--el-color-danger)' } : info.hidden ? { color: 'var(--el-color-warning)' } : undefined" />
-          <div v-if="info.hidden && info.balance >= 0" class="low-hint">低于 {{ fmtPoints(info.hideThreshold) }} 积分展示阈值</div>
+          <el-statistic :title="at('当前余额（积分）', 'Current balance (points)')" :value="Number(info.balance ?? 0)" :precision="2" :value-style="info.balance < 0 ? { color: 'var(--el-color-danger)' } : info.hidden ? { color: 'var(--el-color-warning)' } : undefined" />
+          <div v-if="info.hidden && info.balance >= 0" class="low-hint">{{ at('低于', 'Below') }} {{ fmtPoints(info.hideThreshold) }} {{ at('积分展示阈值', 'Minimum points to show garments') }}</div>
         </el-card>
       </el-col>
       <el-col :xs="24" :sm="8">
         <el-card v-loading="loading" shadow="never">
-          <div class="stat-title">累计试穿时长</div>
+          <div class="stat-title">{{ at('累计试穿时长', 'Total try-on time') }}</div>
           <div class="stat-value">{{ fmtDuration(info.usageMs) }}</div>
         </el-card>
       </el-col>
       <el-col :xs="24" :sm="8">
         <el-card v-loading="loading" shadow="never">
-          <div class="stat-title">设备展示</div>
+          <div class="stat-title">{{ at('设备展示', 'Display on devices') }}</div>
           <div class="stat-value">
-            <el-tag v-if="info.hidden" type="danger">已暂停</el-tag>
-            <el-tag v-else type="success">展示中</el-tag>
+            <el-tag v-if="info.hidden" type="danger">{{ at('已暂停', 'Paused') }}</el-tag>
+            <el-tag v-else type="success">{{ at('展示中', 'Visible') }}</el-tag>
           </div>
         </el-card>
       </el-col>
     </el-row>
 
     <el-card shadow="never" class="block">
-      <template #header>人工充值联系</template>
+      <template #header>{{ at('人工充值联系', 'Manual recharge contact') }}</template>
       <div class="recharge">
-        <el-image v-if="recharge.qrUrl" :src="mediaUrl(recharge.qrUrl)" :preview-src-list="[mediaUrl(recharge.qrUrl)]" preview-teleported fit="contain" class="qr" alt="收款码" />
+        <el-image v-if="recharge.qrUrl" :src="mediaUrl(recharge.qrUrl)" :preview-src-list="[mediaUrl(recharge.qrUrl)]" preview-teleported fit="contain" class="qr" :alt="at('收款码', 'Payment QR code')" />
         <div>
-          <p>联系方式：{{ recharge.contact || '请联系平台管理员' }}</p>
-          <p class="muted">扫码付款后请联系平台，管理员确认后为你加积分。试穿按秒计费，余额低于 {{ fmtPoints(info.hideThreshold) }} 积分时服饰会暂停在设备展示。</p>
+          <p>{{ at('联系方式：', 'Contact:') }}{{ recharge.contact || at('请联系平台管理员', 'Contact the platform administrator') }}</p>
+          <p class="muted">{{ at('扫码付款后请联系平台，管理员确认后为你加积分。试穿按秒计费，余额低于', 'After scanning and paying, contact the platform to have your points credited. Try-ons are billed by the second. Below') }} {{ fmtPoints(info.hideThreshold) }} {{ at('积分时服饰会暂停在设备展示。', 'points, garments are hidden on devices.') }}</p>
         </div>
       </div>
     </el-card>
@@ -67,15 +67,15 @@
     <el-card shadow="never">
       <template #header>
         <div class="page-head" style="margin: 0">
-          <span>{{ info.sponsored ? '试穿消耗' : '积分流水' }}</span>
+          <span>{{ info.sponsored ? at('试穿消耗', 'Try-on consumption') : at('积分流水', 'Points ledger') }}</span>
           <div>
-            <el-radio-group v-model="ledgerView" size="small" @change="onType"><el-radio-button value="sessions">单次试穿</el-radio-button><el-radio-button value="raw">原始流水</el-radio-button></el-radio-group>
-            <el-select v-if="!info.sponsored" v-model="lType" size="small" placeholder="全部类型" clearable style="width: 130px; margin-right: 8px" @change="onType">
-              <el-option label="全部" value="" />
+            <el-radio-group v-model="ledgerView" size="small" @change="onType"><el-radio-button value="sessions">{{ at('单次试穿', 'Try-on sessions') }}</el-radio-button><el-radio-button value="raw">{{ at('原始流水', 'Raw entries') }}</el-radio-button></el-radio-group>
+            <el-select v-if="!info.sponsored" v-model="lType" size="small" :placeholder="at('全部类型', 'All types')" clearable style="width: 130px; margin-right: 8px" @change="onType">
+              <el-option :label="at('全部', 'All')" value="" />
               <el-option v-for="(label, key) in LEDGER_TYPE_TEXT" :key="key" :label="label" :value="key" />
             </el-select>
-            <el-button size="small" :loading="lExporting" @click="exportLedger">导出</el-button>
-            <el-button size="small" @click="refresh">刷新</el-button>
+            <el-button size="small" :loading="lExporting" @click="exportLedger">{{ at('导出', 'Export') }}</el-button>
+            <el-button size="small" @click="refresh">{{ at('刷新', 'Refresh') }}</el-button>
           </div>
         </div>
       </template>
@@ -98,6 +98,7 @@
 </template>
 
 <script setup>
+import { at } from '../../i18n';
 import { ElMessage } from 'element-plus';
 import { onMounted, ref } from 'vue';
 import { api, apiDownload, mediaUrl } from '../../api.js';
@@ -142,7 +143,7 @@ async function loadInfo() {
     infoReady.value = true;
     infoError.value = '';
   } catch (e) {
-    if (seq === infoSeq) infoError.value = e.message || '加载失败';
+    if (seq === infoSeq) infoError.value = e.message || at('加载失败', 'Failed to load');
   } finally {
     if (seq === infoSeq) loading.value = false;
   }
@@ -160,7 +161,7 @@ async function loadLedger() {
     total.value = res.total;
     lError.value = '';
   } catch (e) {
-    if (seq === ledgerSeq) lError.value = e.message || '加载失败';
+    if (seq === ledgerSeq) lError.value = e.message || at('加载失败', 'Failed to load');
   } finally {
     if (seq === ledgerSeq) lLoading.value = false;
   }
@@ -191,7 +192,7 @@ async function exportLedger() {
   try {
     // 带上当前类型筛选；空值由 apiDownload 过滤掉
     await apiDownload('merchant/points/ledger/export', { query: { type: info.value.sponsored ? '' : lType.value },
-      filename: info.value.sponsored ? '试穿消耗.xls' : '积分流水.xls' });
+      filename: info.value.sponsored ? at('试穿消耗.xls', 'Try-on consumption.xls') : at('积分流水.xls', 'Points ledger.xls') });
   } catch (e) {
     ElMessage.error(e.message);
   } finally {

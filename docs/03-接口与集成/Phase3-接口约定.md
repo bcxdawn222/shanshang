@@ -41,7 +41,7 @@
 | --- | --- | --- |
 | GET | `/api/admin/points/merchants` | `{ items: [{ merchantId, username, brandName, status, balance, balanceMilli, usageMs, hidden }] }` |
 | POST | `/api/admin/merchants/:id/points` | `{ type: 'add' \| 'deduct', amount: 0.01~1000000, note: 1~200 字 }` → `{ balance, balanceMilli }`，写审计 `points.add / points.deduct` |
-| GET | `/api/admin/points/ledger` | 查询 `merchantId?`、`type?`、`page=1`、`pageSize=20(≤100)` → `{ items, total }` |
+| GET | `/api/admin/points/ledger` | 查询 `merchantId?`、`type?`、`page=1`、`pageSize=20(≤100)` → `{ items, total }，每条流水的 `source` 为 `online_recharge`（关联在线充值订单）或 `null`` |
 | GET | `/api/admin/points/config` | `{ pointsPerMinute, hideThreshold, xmaxRatio, rechargeContact, rechargeQrUrl, tryonMaxMinutes }` |
 | PUT | `/api/admin/points/config` | 部分更新上述字段，写审计 `points.config` |
 | POST | `/api/admin/points/recharge-qr` | multipart 图片（≤10MB，jpg/png/webp），存储后更新 `rechargeQrUrl` 为 `media/...`，返回 config |
@@ -57,7 +57,7 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/merchant/points` | `{ balance, balanceMilli, usageMs, hideThreshold, hidden }` |
-| GET | `/api/merchant/points/ledger` | `page`、`pageSize` → `{ items, total }`（只看自己的） |
+| GET | `/api/merchant/points/ledger` | `page`、`pageSize` → `{ items, total }，每条流水的 `source` 为 `online_recharge`（关联在线充值订单）或 `null``（只看自己的） |
 | GET | `/api/merchant/recharge` | `{ contact, qrUrl }` |
 
 商家看不到 `xmaxRatio`、Xmax 积分。

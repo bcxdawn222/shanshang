@@ -1,14 +1,14 @@
 <template>
   <div>
     <el-card shadow="never" class="block">
-      <template #header>我要留言</template>
+      <template #header>{{ at('我要留言', 'Send feedback') }}</template>
       <el-form @submit.prevent="submit">
         <el-form-item>
-          <el-input v-model="content" type="textarea" :rows="4" maxlength="500" show-word-limit placeholder="问题、建议都可以写，管理员会尽快回复" aria-label="留言内容" />
+          <el-input v-model="content" type="textarea" :rows="4" maxlength="500" show-word-limit :placeholder="at('问题、建议都可以写，管理员会尽快回复', 'Send a question or suggestion and the administrator will reply as soon as possible')" :aria-label="at('留言内容', 'Message')" />
         </el-form-item>
         <!-- 放进 form-item 才能套用表单主按钮标准（46px） -->
         <el-form-item class="form-actions">
-          <el-button type="primary" native-type="submit" :loading="saving">提交</el-button>
+          <el-button type="primary" native-type="submit" :loading="saving">{{ at('提交', 'Submit') }}</el-button>
         </el-form-item>
       </el-form>
     </el-card>
@@ -16,16 +16,16 @@
     <el-card shadow="never">
       <template #header>
         <div class="page-head" style="margin: 0">
-          <span>我的留言</span>
-          <el-button size="small" @click="load">刷新</el-button>
+          <span>{{ at('我的留言', 'My feedback') }}</span>
+          <el-button size="small" @click="load">{{ at('刷新', 'Refresh') }}</el-button>
         </div>
       </template>
       <!-- 状态筛选、关键字（留言 / 回复）都走服务端（全量搜索 + 分页） -->
       <div class="page-head">
         <el-radio-group v-model="status">
-          <el-radio-button value="">全部</el-radio-button>
-          <el-radio-button value="pending">待处理</el-radio-button>
-          <el-radio-button value="replied">已回复</el-radio-button>
+          <el-radio-button value="">{{ at('全部', 'All') }}</el-radio-button>
+          <el-radio-button value="pending">{{ at('待处理', 'Pending') }}</el-radio-button>
+          <el-radio-button value="replied">{{ at('已回复', 'Replied') }}</el-radio-button>
         </el-radio-group>
         <div class="head-actions">
           <el-input
@@ -33,14 +33,14 @@
             class="search"
             clearable
             :prefix-icon="Search"
-            placeholder="搜索留言 / 回复内容"
-            aria-label="搜索留言 / 回复内容"
+            :placeholder="at('搜索留言 / 回复内容', 'Search messages or replies')"
+            :aria-label="at('搜索留言 / 回复内容', 'Search messages or replies')"
           />
         </div>
       </div>
       <LoadError v-if="loadError" :message="loadError" :loading="loading" @retry="load" />
       <template v-else>
-        <el-empty v-if="!loading && !items.length" :description="emptyText(status ? '该状态下暂无留言' : '暂无留言')" />
+        <el-empty v-if="!loading && !items.length" :description="emptyText(status ? at('该状态下暂无留言', 'No messages with this status') : at('暂无留言', 'No messages yet'))" />
         <div v-loading="loading">
           <div v-for="f in items" :key="f.id" class="item">
             <div class="meta">
@@ -49,7 +49,7 @@
             </div>
             <div class="content">{{ f.content }}</div>
             <div v-if="f.status === 'replied'" class="reply">
-              <div class="muted">平台回复 · {{ fmtTime(f.repliedAt) }}</div>
+              <div class="muted">{{ at('平台回复 ·', 'Platform reply ·') }} {{ fmtTime(f.repliedAt) }}</div>
               <div class="content">{{ f.reply }}</div>
             </div>
           </div>
@@ -70,6 +70,7 @@
 </template>
 
 <script setup>
+import { at } from '../../i18n';
 import { Search } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
@@ -121,7 +122,7 @@ async function load() {
     total.value = res.total;
     loadError.value = '';
   } catch (e) {
-    if (seq === loadSeq) loadError.value = e.message || '加载失败';
+    if (seq === loadSeq) loadError.value = e.message || at('加载失败', 'Failed to load');
   } finally {
     if (seq === loadSeq) loading.value = false;
   }
@@ -137,11 +138,11 @@ function onStatusChange() {
 async function submit() {
   if (saving.value) return;
   const text = content.value.trim();
-  if (!text) return ElMessage.warning('请填写留言内容');
+  if (!text) return ElMessage.warning(at('请填写留言内容', 'Enter your message'));
   saving.value = true;
   try {
     await api('merchant/feedback', { method: 'POST', body: { content: text } });
-    ElMessage.success('已提交，管理员回复后会显示在下方');
+    ElMessage.success(at('已提交，管理员回复后会显示在下方', 'Sent. The administrator’s reply will appear below.'));
     content.value = '';
     if (status.value === 'replied') {
       suppressStatusWatch = true;
