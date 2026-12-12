@@ -42,13 +42,11 @@ export function applyTransaction(db: Db, transaction: Transaction, now: number) 
       UNION ALL SELECT order_no FROM consumer_order WHERE provider_transaction_id=?
       UNION ALL SELECT order_no FROM training_boost_order WHERE provider_transaction_id=?`).get(transaction.transactionId, transaction.transactionId, transaction.transactionId);
     if (reused) throw new HttpError(400, 'PAYMENT_MISMATCH', '渠道交易号已经入账');
-    appendEntry(db, { merchantId: row.merchant_id, type: 'ADMIN_ADD', amountMilli: row.points_milli,
+    const { ledgerId } = appendEntry(db, { merchantId: row.merchant_id, type: 'ADMIN_ADD', amountMilli: row.points_milli,
       note: `在线充值 ${row.order_no}`, now });
-    const ledger = db.prepare<{ id: number }>('SELECT last_insert_rowid() AS id').get();
-    if (!ledger) throw new Error('Recharge ledger was not created');
     db.prepare(`UPDATE recharge_order SET status='paid',provider_transaction_id=?,ledger_id=?,paid_at=?,
       last_error_code=NULL WHERE order_no=?`)
-      .run(transaction.transactionId, ledger.id, transaction.paidAt, row.order_no);
+      .run(transaction.transactionId, ledgerId, transaction.paidAt, row.order_no);
     return getOrder(db, row.order_no);
   })();
 }

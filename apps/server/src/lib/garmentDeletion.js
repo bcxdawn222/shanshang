@@ -2,8 +2,14 @@ import { closeInvalidBoostOrders } from '../payments/boostInvalidation.ts';
 import { writeAudit } from './audit.js';
 import { HttpError } from './http.js';
 
+export const ADMIN_GARMENT_SCOPE = Symbol('admin garment scope');
+
 /** 软删除保留统计归属，媒体只删除该服饰自己的两个存储键。 */
-export async function deleteGarment(ctx, request, id, merchantId = null) {
+export async function deleteGarment(ctx, request, id, scope) {
+  const merchantId = scope === ADMIN_GARMENT_SCOPE ? null : scope?.merchantId;
+  if (scope !== ADMIN_GARMENT_SCOPE && (!Number.isSafeInteger(merchantId) || merchantId <= 0)) {
+    throw new TypeError('Invalid garment deletion scope');
+  }
   const { db, storage, now } = ctx;
   const garment = db.prepare(`SELECT * FROM garment WHERE id=? AND deleted_at IS NULL
     AND (? IS NULL OR merchant_id=?)`).get(id, merchantId, merchantId);

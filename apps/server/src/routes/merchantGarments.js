@@ -46,7 +46,7 @@ export default async function merchantGarmentRoutes(app, { ctx }) {
     const ok = [], skipped = [];
     for (const id of new Set(request.body.ids)) {
       try {
-        await deleteGarment(ctx, request, id, request.account.id);
+        await deleteGarment(ctx, request, id, { merchantId: request.account.id });
         ok.push(id);
       } catch (error) {
         if (!(error instanceof HttpError)) request.log.error(error);
@@ -273,7 +273,7 @@ export default async function merchantGarmentRoutes(app, { ctx }) {
 
   // 删除释放格位（软删除，保留记录用于统计和审计；原图删除）
   app.delete('/merchant/garments/:id', { schema: { params: idParams } }, async (request) => {
-    await deleteGarment(ctx, request, request.params.id, request.account.id);
+    await deleteGarment(ctx, request, request.params.id, { merchantId: request.account.id });
     return { ok: true, slots: slotUsage(db, request.account.id) };
   });
 }

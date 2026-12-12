@@ -149,7 +149,7 @@ export default async function adminPointsRoutes(app, { ctx }) {
     if (milli <= 0) throw new HttpError(400, 'BAD_REQUEST', '积分数量不正确');
     const add = request.body.type === 'add';
     const balanceMilli = db.transaction(() => {
-      const balance = appendEntry(db, {
+      const { balance } = appendEntry(db, {
         merchantId: id,
         type: add ? 'ADMIN_ADD' : 'ADMIN_DEDUCT',
         amountMilli: add ? milli : -milli,

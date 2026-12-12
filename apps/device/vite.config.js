@@ -18,7 +18,6 @@ export default defineConfig(({ command }) => ({
     'import.meta.env.VITE_PRODUCT_EDITION': JSON.stringify(resolveProductEdition()),
     'import.meta.env.VITE_DEVICE_API_BASE': JSON.stringify(command === 'build' ? process.env.DEVICE_API_BASE || '/sl/api/' : '/api/'),
     'import.meta.env.VITE_DEVICE_HOME': JSON.stringify(command === 'build' ? process.env.DEVICE_HOME || 'demo' : ''),
-    'import.meta.env.VITE_DEVTOOL_BYPASS_MD5': JSON.stringify(process.env.VITE_DEVTOOL_BYPASS_MD5 || ''),
   },
   resolve: {
     alias: { '@shanshang/shared': `${sharedSrc}/index.js` },

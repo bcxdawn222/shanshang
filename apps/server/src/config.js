@@ -8,6 +8,10 @@ function int(value, fallback) {
 
 /** 从环境变量读取配置；测试时可以传入自定义 env 对象 */
 export function loadConfig(env = process.env) {
+  const paymentMockEnabled = env.PAYMENT_MOCK_ENABLED === '1';
+  if (env.NODE_ENV === 'production' && paymentMockEnabled) {
+    throw new Error('PAYMENT_MOCK_ENABLED=1 is not allowed in production');
+  }
   const dataDir = path.resolve(env.DATA_DIR || 'data');
   const characterInviteCode = env.CONSUMER_CHARACTER_INVITE_CODE || '';
   if (characterInviteCode && !/^[a-zA-Z0-9_-]{8,64}$/.test(characterInviteCode))
@@ -102,7 +106,7 @@ export function loadConfig(env = process.env) {
     dataDir,
     adminUiMode: env.ADMIN_UI_MODE === 'overseas' ? 'overseas' : 'domestic',
     adminPortalUrl: (env.ADMIN_PORTAL_URL || '').trim(),
-    paymentMockEnabled: env.PAYMENT_MOCK_ENABLED === '1',
+    paymentMockEnabled,
     paymentProviders: Object.fromEntries(['OVERSEAS', 'FACTORY'].map(name => [name, {
       enabled: env[`PAYMENT_${name}_ENABLED`] === '1',
       merchantId: env[`PAYMENT_${name}_MERCHANT_ID`] || '',

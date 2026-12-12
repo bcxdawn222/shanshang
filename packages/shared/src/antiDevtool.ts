@@ -27,14 +27,15 @@ function consumeCode(): string | null {
   let code = url.searchParams.get('sl_dbg');
   let changed = url.searchParams.has('sl_dbg');
   url.searchParams.delete('sl_dbg');
-  const queryStart = url.hash.indexOf('?');
+  const directFragment = url.hash.startsWith('#sl_dbg=');
+  const queryStart = directFragment ? 0 : url.hash.indexOf('?');
   if (queryStart >= 0) {
     const params = new URLSearchParams(url.hash.slice(queryStart + 1));
     if (params.has('sl_dbg')) {
       code ??= params.get('sl_dbg');
       params.delete('sl_dbg');
       const query = params.toString();
-      url.hash = url.hash.slice(0, queryStart) + (query ? `?${query}` : '');
+      url.hash = directFragment ? query : url.hash.slice(0, queryStart) + (query ? `?${query}` : '');
       changed = true;
     }
   }

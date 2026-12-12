@@ -9,6 +9,7 @@ import { createLocalStorage } from './lib/storage.js';
 import { promoteDue } from './lib/garments.js';
 import { purgeExpiredRecordings } from './consumer/recordings.ts';
 import { autoGenerateSettlements } from './lib/hourSettlement.ts';
+import { redact } from './security/events.ts';
 
 const config = loadConfig();
 fs.mkdirSync(config.dataDir, { recursive: true });
@@ -20,6 +21,15 @@ const app = await buildApp({ config, db, logger: {
   redact: ['req.headers.authorization', 'req.headers.cookie', 'req.headers.x-rt-token',
     'res.headers.set-cookie'],
 } });
+
+process.on('uncaughtExceptionMonitor', (err, origin) => {
+  app.log.fatal({ origin, error: err instanceof Error ? redact(err.message) : undefined }, 'fatal process error');
+});
+
+if (process.env.NODE_ENV === 'production') {
+  if (!config.trustProxy) app.log.warn('TRUST_PROXY is disabled in production');
+  if (!config.cookieSecure) app.log.warn('COOKIE_SECURE is disabled in production');
+}
 
 const hasAdmin = db.prepare("SELECT 1 FROM account WHERE role = 'admin'").get();
 if (!hasAdmin) app.log.warn('还没有超级管理员：请设置 ADMIN_USERNAME / ADMIN_PASSWORD 后重启');

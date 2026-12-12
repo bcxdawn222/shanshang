@@ -1,5 +1,4 @@
-import disableDevtool from 'disable-devtool';
-import { initAntiDevtool } from '../../../packages/shared/src/antiDevtool.ts';
+import './initAntiDevtool.js';
 import ElementPlus from 'element-plus';
 import zhCn from 'element-plus/es/locale/lang/zh-cn';
 import 'element-plus/dist/index.css';
@@ -18,12 +17,6 @@ import './glass.css';
 import './glass-utils.css';
 import './style.css';
 import './merchant.css';
-
-void initAntiDevtool(disableDevtool, {
-  isProd: Boolean(import.meta.env?.PROD),
-  apiBase: new URL('../api/', new URL(import.meta.env.BASE_URL, location.origin)).pathname,
-  app: 'admin',
-});
 
 // 会话过期 / 账号被停用 / 密码被重置：清账号并回到对应登录页，登录后回到原页面。
 // 并发请求会同时 401，用标记只处理一次

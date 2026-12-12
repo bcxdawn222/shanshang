@@ -126,12 +126,12 @@ export function appendEntry(
       .pluck()
       .get(amountMilli, merchantId);
     if (balance === undefined) throw new HttpError(404, 'MERCHANT_NOT_FOUND', '商家不存在');
-    db.prepare(
+    const { lastInsertRowid: ledgerId } = db.prepare(
       `INSERT INTO point_ledger (merchant_id, type, amount_milli, balance_after_milli, garment_id, device_id,
                                  session_id, seq, duration_ms, note, actor_id, created_at, occurred_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(merchantId, type, amountMilli, balance, garmentId, deviceId, sessionId, seq, durationMs, note, actorId, now, occurredAt);
-    return balance;
+    return { balance, ledgerId };
   })();
 }
 

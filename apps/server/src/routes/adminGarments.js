@@ -1,6 +1,6 @@
 import { closeInvalidBoostOrders } from '../payments/boostInvalidation.ts';
 import { writeAudit } from '../lib/audit.js';
-import { deleteGarment } from '../lib/garmentDeletion.js';
+import { ADMIN_GARMENT_SCOPE, deleteGarment } from '../lib/garmentDeletion.js';
 import { garmentView, loadDicts, parseGarmentFields, promoteDue, retryXmaxUpload, slotUsage } from '../lib/garments.js';
 import { createGarment, readUpload } from '../lib/garmentUpload.js';
 import { fittingCharts, linkGarmentSizeChart } from '../sizing/charts.ts';
@@ -139,11 +139,11 @@ export default async function adminGarmentRoutes(app, { ctx }) {
     approve: (request, id, note) => approveOne(request, id, note),
     reject: (request, id, note) => rejectOne(request, id, note),
     offline: (request, id) => offlineOne(request, id),
-    delete: (request, id) => deleteGarment(ctx, request, id),
+    delete: (request, id) => deleteGarment(ctx, request, id, ADMIN_GARMENT_SCOPE),
   };
 
   app.delete('/admin/garments/:id', { schema: { params: idParams } }, async request => {
-    await deleteGarment(ctx, request, request.params.id);
+    await deleteGarment(ctx, request, request.params.id, ADMIN_GARMENT_SCOPE);
     return { ok: true };
   });
 
