@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 
 /** 增值服务：国内商家后台默认只留上传服饰，其他功能总后台开通后才显示（服务端 lib/merchantFeatures.ts） */
-export type FeatureKey = 'train_boost' | 'stats_board' | 'data_hosting' | 'size_charts' | 'devices' | 'redeem' | 'home';
+export type FeatureKey = 'train_basic' | 'train_pro' | 'train_max' | 'slot_expand' | 'stats_board' | 'data_hosting' | 'size_charts' | 'devices' | 'redeem' | 'home';
 export interface FeatureItem {
   key: FeatureKey; label: string; price: string; desc: string; page: string | null;
   /** owned：真的开通了；active：现在能用（全站开关关着时都能用） */

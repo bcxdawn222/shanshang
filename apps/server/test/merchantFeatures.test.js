@@ -31,7 +31,7 @@ test('没开通：统计、设备、尺码表、核销接口都挡住；上传�
   const me = (await get('/api/auth/me')).json();
   assert.equal(me.features.gate, true);
   assert.ok(me.features.items.every(i => !i.active), '默认全部没开通');
-  assert.deepEqual(me.features.items.find(i => i.key === 'train_boost').price, '*** 元/年');
+  assert.deepEqual(me.features.items.find(i => i.key === 'train_basic').price, '199 元/年');
 });
 
 test('总后台开通后能用、到期自动关、关闭生效；都记操作日志；商家不能自己开', async t => {
@@ -62,11 +62,11 @@ async function loginAgain(h, m) {
   return cookieOf(res);
 }
 
-test('提速包：开通后训练等待 5–10 分钟，优先于商家单独设置；没开通照平台默认', async t => {
+test('基础训练包：开通后训练等待 5–10 分钟，优先于商家单独设置；没开通照平台默认', async t => {
   const { h, m, setFeature } = await setup(t);
   h.db.prepare('UPDATE merchant SET train_min_minutes = 40, train_max_minutes = 40 WHERE account_id = ?').run(m.id);
   assert.deepEqual(domesticTrainWindow(h.db, m.id, h.now()), { minMs: 40 * 60_000, maxMs: 40 * 60_000 });
-  await setFeature('train_boost', { enabled: true, expiresAt: null });
+  await setFeature('train_basic', { enabled: true, expiresAt: null });
   assert.deepEqual(domesticTrainWindow(h.db, m.id, h.now()), { minMs: 5 * 60_000, maxMs: 10 * 60_000 });
 });
 

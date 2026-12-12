@@ -102,7 +102,7 @@ test('总后台可设置展示格位或不限，商户不能改，缩小不能�
   const set = quota => s.request('PUT', url, { quota }, s.admin);
   const initial = await set(35);
   assert.equal(initial.statusCode, 200, initial.body);
-  assert.deepEqual(initial.json().slots, { quota: 35, used: 0 });
+  assert.deepEqual(initial.json().slots, { quota: 35, used: 0, base: 35, tier: null, expand: false });
   assert.equal((await s.request('PUT', url, { quota: 0 })).statusCode, 403);
   assert.equal((await set(-1)).statusCode, 400);
   assert.equal((await set(1.5)).statusCode, 400);

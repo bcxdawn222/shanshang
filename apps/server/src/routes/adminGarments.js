@@ -6,6 +6,7 @@ import { createGarment, readUpload } from '../lib/garmentUpload.js';
 import { fittingCharts, linkGarmentSizeChart } from '../sizing/charts.ts';
 import { requireAccount } from '../lib/guards.js';
 import { HttpError, isUniqueViolation } from '../lib/http.js';
+import { effectiveSlotQuota } from '../lib/merchantFeatures.ts';
 
 const idParams = {
   type: 'object',
@@ -309,8 +310,10 @@ export default async function adminGarmentRoutes(app, { ctx }) {
       const previous = db.prepare(`SELECT m.slot_quota FROM merchant m JOIN account a ON a.id=m.account_id
         WHERE a.id=? AND a.role='merchant'`).pluck().get(id);
       if (previous === undefined) throw new HttpError(404, 'MERCHANT_NOT_FOUND', '商家不存在');
+      // 按改完以后的实际格位判断（开了训练包时手动格位可以调低）
       const { used } = slotUsage(db, id);
-      if (quota !== 0 && quota < used) throw new HttpError(409, 'SLOT_IN_USE', `已有 ${used} 件展示服饰，不能设置更少的格位`);
+      const next = effectiveSlotQuota(db, id, Date.now(), quota).quota;
+      if (next !== 0 && next < used) throw new HttpError(409, 'SLOT_IN_USE', `已有 ${used} 件展示服饰，不能设置更少的格位`);
       db.prepare('UPDATE merchant SET slot_quota=? WHERE account_id=?').run(quota, id);
       audit(request, 'merchant.set_slots', 'merchant', id, { from: previous, to: quota });
     })();

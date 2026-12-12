@@ -1,4 +1,5 @@
 import { hashPassword } from './password.js';
+import { effectiveSlotQuota } from './merchantFeatures.ts';
 
 /** 对外展示的账号信息（不含密码哈希） */
 export function getAccountView(db, id) {
@@ -26,7 +27,9 @@ export function getAccountView(db, id) {
       logoUrl: m.logo_key ? `media/${m.logo_key}` : '',
       contact: m.contact,
       shopLocation: m.shop_location,
-      slotQuota: m.slot_quota,
+      // 实际格位（含训练包、扩容）；slotBase 为总后台设的格位
+      slotQuota: effectiveSlotQuota(db, id, Date.now()).quota,
+      slotBase: m.slot_quota,
       reviewNote: m.review_note,
       reviewedAt: m.reviewed_at,
     };

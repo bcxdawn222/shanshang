@@ -79,7 +79,7 @@ test('上传：进入审核期，50~70 分钟后上架；原图可公开读取�
   assert.equal(g.renderReady, false, '假上游不返回 STS，转存失败但不阻断上传');
   const delay = g.availableAt - g.createdAt;
   assert.ok(delay >= 50 * MIN && delay <= 70 * MIN, `审核期 ${delay / MIN} 分钟`);
-  assert.deepEqual(r.json().slots, { quota: 18, used: 1 });
+  assert.deepEqual(r.json().slots, { quota: 18, used: 1, base: 18, tier: null, expand: false });
 
   const img = await h.app.inject({ method: 'GET', url: `/api/${g.imagePath}` });
   assert.equal(img.statusCode, 200);
@@ -225,10 +225,10 @@ test('满 18 格拒绝上传并提示联系管理员；管理员加格 +5（GAR-
   const full = await upload();
   assert.equal(full.statusCode, 409);
   assert.equal(full.json().error.code, 'SLOT_FULL');
-  assert.equal(full.json().error.message, '服饰格位已用完，请联系管理员');
+  assert.equal(full.json().error.message, '展示格位已用完，可开通训练包或格位扩容，或联系我们');
 
   const add = await h.app.inject({ method: 'POST', url: `/api/admin/merchants/${m.id}/add-slots`, headers: { cookie: admin } });
-  assert.deepEqual(add.json().slots, { quota: 23, used: 18 });
+  assert.deepEqual(add.json().slots, { quota: 23, used: 18, base: 23, tier: null, expand: false });
   assert.equal((await upload()).statusCode, 201);
 
   const denied = await h.app.inject({ method: 'POST', url: `/api/admin/merchants/${m.id}/add-slots`, headers: { cookie: m.cookie } });

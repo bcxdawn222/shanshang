@@ -5,6 +5,7 @@ import { getPointsConfig, toMilli } from './points.js';
 import { uploadImage } from './xmax.js';
 import { collectionKey, publishDue } from '../merchandising/catalog.ts';
 import { encodeRtRef } from '../../../../packages/shared/src/rtCodec.ts';
+import { effectiveSlotQuota } from './merchantFeatures.ts';
 
 export const GENDERS = { female: '女', male: '男', kid: '童' };
 export const SET_TYPES = { suit: '当季热卖套装', single: '上装单品' };
@@ -149,17 +150,18 @@ export function loadDicts(db) {
   return new Map(rows.map((r) => [r.id, r]));
 }
 
-export function slotUsage(db, merchantId) {
-  const quota = db.prepare('SELECT slot_quota FROM merchant WHERE account_id = ?').pluck().get(merchantId) ?? 0;
+/** 展示格位：quota 为实际格位（含训练包、扩容），base 为总后台设的格位 */
+export function slotUsage(db, merchantId, now = Date.now()) {
+  const { quota, base, tier, expand } = effectiveSlotQuota(db, merchantId, now);
   const used = db
     .prepare("SELECT COUNT(*) FROM garment WHERE merchant_id = ? AND deleted_at IS NULL AND placement = 'display'")
     .pluck()
     .get(merchantId);
-  return { quota, used };
+  return { quota, used, base, tier, expand };
 }
 
 export function slotFullError() {
-  return new HttpError(409, 'SLOT_FULL', '服饰格位已用完，请联系管理员');
+  return new HttpError(409, 'SLOT_FULL', '展示格位已用完，可开通训练包或格位扩容，或联系我们');
 }
 
 export function garmentView(g, dicts, nowMs, db) {

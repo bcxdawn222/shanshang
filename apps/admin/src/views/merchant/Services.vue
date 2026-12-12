@@ -31,7 +31,10 @@ import { at, isAdminEn } from '../../i18n';
 import type { FeatureItem, FeatureStates } from '../../api/features';
 
 const EN: Record<string, { label: string; desc: string }> = {
-  train_boost: { label: 'Faster Training Pack', desc: 'Without a subscription, training takes 30+ minutes after upload and waits in a queue. With a subscription, training is moved up automatically based on the queue.' },
+  train_basic: { label: 'Basic Training Pack', desc: '59 display sets in total (men, women and kids). Without a subscription, training takes 30+ minutes and waits in a queue; with one, training is moved up automatically based on the queue' },
+  train_pro: { label: 'Pro Training Pack', desc: '89 display sets in total (men, women and kids). Training is moved up automatically based on the queue' },
+  train_max: { label: 'Max Training Pack', desc: '199 display sets in total (men, women and kids). Garments go live within 1 minute of upload' },
+  slot_expand: { label: 'Extra Display Slots', desc: 'Adds 99 display sets to any training pack. When it expires, displayed garments stay; new uploads go to the warehouse' },
   data_hosting: { label: 'Managed Catalog Service', desc: 'We upload your garments and complete training for you' },
   stats_board: { label: 'Business Analytics', desc: 'Per-location data: impressions, try-ons, photos, redemptions and garment rankings' },
   size_charts: { label: 'Brand Size Charts', desc: 'Body scanning recommends sizes to shoppers from your size charts' },

@@ -1,5 +1,6 @@
 import { HttpError } from '../lib/http.js';
 import type { Db } from '../payments/types.ts';
+import { effectiveSlotQuota } from '../lib/merchantFeatures.ts';
 
 export const COLLECTIONS = ['male', 'female', 'kid', 'suit', 'hot', 'other'] as const;
 export type Collection = typeof COLLECTIONS[number];
@@ -28,12 +29,13 @@ export function catalogInput(fields: Record<string, string>, now: number) {
     throw new HttpError(400, 'BAD_REQUEST', '定时上新文件应先存入仓库');
   return { collection, placement, publishAt };
 }
-export function checkCapacity(db: Db, merchantId: number, collection: string, placement: string, excludeId = 0) {
+export function checkCapacity(db: Db, merchantId: number, collection: string, placement: string, excludeId = 0, now = Date.now()) {
   if (placement === 'display') {
-    const quota = db.prepare<{ slot_quota: number }>('SELECT slot_quota FROM merchant WHERE account_id=?').get(merchantId)!.slot_quota;
+    // 实际格位含训练包、扩容；到期后格位变少时已展示的不动，只是新的进不了展示区
+    const { quota } = effectiveSlotQuota(db, merchantId, now);
     const used = db.prepare<{ n: number }>("SELECT COUNT(*) n FROM garment WHERE merchant_id=? AND deleted_at IS NULL AND placement='display' AND id<>?")
       .get(merchantId, excludeId)!.n;
-    if (quota !== 0 && used >= quota) throw new HttpError(409, 'SLOT_FULL', '服饰格位已用完，请联系管理员');
+    if (quota !== 0 && used >= quota) throw new HttpError(409, 'SLOT_FULL', '展示格位已用完，可开通训练包或格位扩容，或联系我们');
   }
 }
 export function uploadPlacement(db: Db, merchantId: number, catalog: ReturnType<typeof catalogInput>, overflow: boolean) {
@@ -51,7 +53,7 @@ export function publishDue(db: Db, now: number) {
   if (!pending.length) return;
   db.transaction(() => {
     for (const row of pending) {
-      try { checkCapacity(db, row.merchant_id, collectionKey(row), 'display', row.id); }
+      try { checkCapacity(db, row.merchant_id, collectionKey(row), 'display', row.id, now); }
       catch (error) {
         if (error instanceof HttpError && ['SLOT_FULL', 'COLLECTION_FULL'].includes(error.code)) continue;
         throw error;

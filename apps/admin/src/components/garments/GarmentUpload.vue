@@ -201,7 +201,8 @@ async function submit() {
       if (targetCollectionKey) body.append('collectionKey',
         ['male', 'female', 'kid'].includes(targetCollectionKey) ? form.gender : targetCollectionKey);
       body.append('placement', targetPlacement);
-      if (!singleGarment.value) body.append('overflowToWarehouse', 'true');
+      // 展示格位满了（包括训练包、扩容到期后）自动存进仓库，单张上传也一样
+      body.append('overflowToWarehouse', 'true');
       if (targetPublishAt) body.append('publishAt', String(targetPublishAt));
       item.status = 'uploading';
       const controller = new AbortController();
@@ -233,7 +234,8 @@ async function submit() {
     ElMessage.error(at(`${failedThisRun} 张上传失败，请检查原因后点击“重试失败项”`, `${failedThisRun} upload(s) failed. Check the reasons, then click "Retry Failed".`));
   }
   if (singleGarment.value && succeeded.value) {
-    ElMessage.success(targetPublishAt ? at('上新文件已保存', 'Release files saved')
+    if (queue.value[0]?.message) ElMessage.warning(queue.value[0].message);
+    else ElMessage.success(targetPublishAt ? at('上新文件已保存', 'Release files saved')
       : targetPlacement === 'warehouse' ? at('已存入仓库', 'Saved to the warehouse') : at('上传成功，进入训练周期', 'Uploaded; training has started'));
     dialog.value = false;
   }
@@ -300,7 +302,7 @@ onBeforeUnmount(() => {
       {{ at(`已选择 ${queue.length} 张 · 成功 ${succeeded} · 失败 ${failed} · 待上传 ${pending}`,
         `${queue.length} selected · ${succeeded} done · ${failed} failed · ${pending} pending`) }}
     </div>
-    <p v-if="!singleGarment && availableSlots !== null && pending > availableSlots" class="warning">
+    <p v-if="availableSlots !== null && pending > availableSlots" class="warning">
       {{ at(`展示区剩余 ${availableSlots} 个格位，超出部分将存入仓库。`, `${availableSlots} display slot(s) left; the rest will go to the warehouse.`) }}
     </p>
     <el-table v-if="!singleGarment && queue.length" :data="queue" max-height="240" class="upload-queue">
