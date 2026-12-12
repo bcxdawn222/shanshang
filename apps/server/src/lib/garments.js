@@ -183,6 +183,7 @@ export function garmentView(g, dicts, nowMs, db) {
     colorId: g.color_id,
     color: name(g.color_id),
     sceneIds,
+    sizeChartId: g.size_chart_id ?? null,
     scenes: sceneIds.map(name).filter(Boolean),
     discountText: g.discount_text,
     shopLocation: g.shop_location,

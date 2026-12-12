@@ -34,6 +34,10 @@
       <el-select v-model="categoryFilter" clearable placeholder="全部品类" aria-label="按品类筛选" class="filter">
         <el-option v-for="d in dicts.category" :key="d.id" :label="d.name" :value="d.id" />
       </el-select>
+      <el-select v-model="chartFilter" clearable placeholder="尺码表：全部" aria-label="按尺码表筛选" class="filter">
+        <el-option value="missing" :label="`未挂尺码表（${chartCount(false)}）`" />
+        <el-option value="linked" :label="`已挂尺码表（${chartCount(true)}）`" />
+      </el-select>
     </div>
     <!-- 批量操作：未勾选时禁用；逐条处理，结果按成功/失败条数提示 -->
     <div class="batch-bar">
@@ -82,6 +86,7 @@
         <template #default="{ row }">
           {{ GENDER[row.gender] }} · {{ SET_TYPE[row.setType] }} · {{ row.category }} · {{ row.color }}
           <div v-if="row.scenes.length" class="muted">{{ row.scenes.join('、') }}</div>
+          <el-tag v-if="row.sizeChartId === null" size="small" type="warning" disable-transitions>未挂尺码表</el-tag>
         </template>
       </el-table-column>
       <el-table-column label="状态" width="110" align="center">
@@ -149,10 +154,15 @@ const GENDER_TABS = { female: '女装', male: '男装', kid: '童装' };
 const genderTab = ref('');
 const merchantFilter = ref(null);
 const categoryFilter = ref(null);
-// 关键字过滤后，再按商家、品类过滤；性别页签的数量基于这一步
+// 尺码表：'' 全部；missing 未挂；linked 已挂（没挂的衣服体态识别推荐不了尺码）
+const chartFilter = ref('');
+const hasChart = (g) => g.sizeChartId !== null && g.sizeChartId !== undefined;
+const chartCount = (linked) => filtered.value.filter((g) => hasChart(g) === linked).length;
+// 关键字过滤后，再按商家、品类、尺码表过滤；性别页签的数量基于这一步
 const preGender = computed(() => filtered.value.filter((g) =>
   (merchantFilter.value === null || merchantFilter.value === '' || g.merchantId === merchantFilter.value) &&
-  (categoryFilter.value === null || categoryFilter.value === '' || g.categoryId === categoryFilter.value)));
+  (categoryFilter.value === null || categoryFilter.value === '' || g.categoryId === categoryFilter.value) &&
+  (!chartFilter.value || hasChart(g) === (chartFilter.value === 'linked'))));
 const shown = computed(() => preGender.value.filter((g) => !genderTab.value || g.gender === genderTab.value));
 const countBy = (fn) => preGender.value.filter(fn).length;
 const merchantOptions = computed(() => {

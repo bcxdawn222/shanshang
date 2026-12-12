@@ -406,6 +406,30 @@ export function saveChart(
   })();
 }
 
+/** 要挂尺码表的那件衣服：所属商家、品牌名、品类、性别（kid 表示童装） */
+export interface ChartTarget { merchantId: number; brandName: string; categoryId: number | null; gender: string }
+
+/** 尺码表能否挂到这件衣服：启用、平台公用或该商家自建、同品牌同品类、成人/儿童与性别一致。挂表与列可选项共用这一条规则 */
+export function chartFits(chart: SizeChart, t: ChartTarget): boolean {
+  const owner = chart.merchantId ?? null;
+  const ownerOk = owner === null || owner === t.merchantId;
+  const audienceOk = t.gender === 'kid' ? chart.audience === 'child' : chart.audience === 'adult';
+  const gender = chart.gender ?? 'unisex';
+  const genderOk = t.gender === 'kid' || gender === 'unisex' || gender === t.gender;
+  return Boolean(chart.enabled) && ownerOk && chart.brand === t.brandName && chart.categoryId === t.categoryId && audienceOk && genderOk;
+}
+
+/** 能挂到这件衣服上的全部尺码表（新建的在前）；没选品类时为空 */
+export function fittingCharts(db: Db, t: ChartTarget): SizeChart[] {
+  if (t.categoryId === null) return [];
+  const rows = db.prepare<ChartRecord>(
+    `SELECT * FROM size_chart
+      WHERE enabled = 1 AND brand = ? AND category_id = ? AND (merchant_id IS NULL OR merchant_id = ?)
+      ORDER BY id DESC`,
+  ).all(t.brandName, t.categoryId, t.merchantId);
+  return hydrateCharts(db, rows).filter(c => chartFits(c, t));
+}
+
 export function linkGarmentSizeChart(
   db: Db,
   garmentId: number,
@@ -422,10 +446,7 @@ export function linkGarmentSizeChart(
   }
   if (sizeChartId !== null) {
     const chart = loadChart(db, sizeChartId);
-    const ownerOk = chart !== null && (chart.merchantId === null || chart.merchantId === g.merchant_id);
-    const audienceOk = chart !== null && (g.gender === 'kid' ? chart.audience === 'child' : chart.audience === 'adult');
-    const genderOk = chart !== null && (g.gender === 'kid' || chart.gender === 'unisex' || chart.gender === g.gender);
-    if (!chart || !chart.enabled || !ownerOk || chart.brand !== g.brand_name || chart.categoryId !== g.category_id || !audienceOk || !genderOk) {
+    if (!chart || !chartFits(chart, { merchantId: g.merchant_id, brandName: g.brand_name, categoryId: g.category_id, gender: g.gender })) {
       throw new HttpError(400, 'SIZE_CHART_MISMATCH', '请选择本品牌、品类及性别/人群一致的启用尺码表');
     }
   }

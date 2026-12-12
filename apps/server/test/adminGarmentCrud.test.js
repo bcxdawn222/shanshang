@@ -90,3 +90,56 @@ test('总后台编辑：改名称和价格，只记改动字段；非法值和�
   assert.equal((await patch(created.id, { ...form, unknown: 'x' })).statusCode, 400);
   assert.equal((await patch(999999, form)).statusCode, 404);
 });
+
+test('总后台编辑：挂尺码表；下拉只列能挂的；改品类后原尺码表对不上整笔拒绝', async (t) => {
+  const { h, admin, m, d, base, adminUpload, patch } = await setup();
+  t.after(() => h.close());
+  const created = (await adminUpload({ merchantId: m.id })).json().garment;
+  assert.equal(created.sizeChartId, null);
+  const listed = async () => (await h.app.inject({ url: '/api/admin/garments', headers: { cookie: admin } }))
+    .json().items.find((g) => g.id === created.id);
+  const brand = (await listed()).brandName;
+  const chart = async (overrides) => {
+    const res = await h.app.inject({ method: 'POST', url: '/api/admin/size-charts', headers: { cookie: admin }, payload: {
+      brand, categoryId: base.categoryId, audience: 'adult', gender: 'female', fit: 'regular', measurementKind: 'body',
+      sourceNote: '测试', enabled: true, rows: [{ label: 'M', dims: { height: { min: 160, max: 168 }, chest: { min: 84, max: 90 } } }],
+      ...overrides,
+    } });
+    assert.equal(res.statusCode, 201, res.body);
+    return res.json();
+  };
+  const fit = await chart({});
+  const male = await chart({ gender: 'male' });
+  const otherBrand = await chart({ brand: '别家品牌' });
+
+  const options = await h.app.inject({
+    url: `/api/admin/size-chart-options?merchantId=${m.id}&categoryId=${base.categoryId}&gender=female`, headers: { cookie: admin } });
+  assert.equal(options.statusCode, 200, options.body);
+  assert.deepEqual(options.json().items.map((c) => c.id), [fit.id], '性别不符、别家品牌的不列');
+  assert.deepEqual(options.json().items[0].labels, ['M']);
+  const noCategory = await h.app.inject({ url: `/api/admin/size-chart-options?merchantId=${m.id}&gender=female`, headers: { cookie: admin } });
+  assert.deepEqual(noCategory.json().items, [], '没选品类时没有可选项');
+
+  const form = { title: base.title, gender: 'female', setType: 'single', categoryId: String(base.categoryId), colorId: String(base.colorId),
+    sceneIds: '', discountText: '', shopLocation: '', suitPrice: '', topPrice: '', bottomPrice: '' };
+  const linked = await patch(created.id, { ...form, sizeChartId: fit.id });
+  assert.equal(linked.statusCode, 200, linked.body);
+  assert.equal(linked.json().garment.sizeChartId, fit.id);
+  assert.deepEqual(linked.json().changed, ['size_chart_id']);
+  assert.deepEqual((await patch(created.id, form)).json().changed, [], '不传 sizeChartId 表示不动');
+  assert.equal((await patch(created.id, { ...form, sizeChartId: male.id })).statusCode, 400, '性别不符');
+  assert.equal((await patch(created.id, { ...form, sizeChartId: otherBrand.id })).statusCode, 400, '品牌不符');
+
+  const other = d.category.find((c) => c.id !== base.categoryId);
+  const moved = await patch(created.id, { ...form, title: '换品类', categoryId: String(other.id) });
+  assert.equal(moved.statusCode, 400, moved.body);
+  const kept = await listed();
+  assert.equal(kept.categoryId, base.categoryId, '整笔回滚，品类没改');
+  assert.equal(kept.title, base.title, '整笔回滚，名称也没改');
+  assert.equal(kept.sizeChartId, fit.id);
+
+  const unlinked = await patch(created.id, { ...form, categoryId: String(other.id), sizeChartId: null });
+  assert.equal(unlinked.statusCode, 200, unlinked.body);
+  assert.equal(unlinked.json().garment.sizeChartId, null);
+  assert.deepEqual(unlinked.json().changed.sort(), ['category_id', 'size_chart_id']);
+});

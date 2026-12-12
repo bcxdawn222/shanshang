@@ -3,6 +3,7 @@ import { writeAudit } from '../lib/audit.js';
 import { deleteGarment } from '../lib/garmentDeletion.js';
 import { garmentView, loadDicts, parseGarmentFields, promoteDue, retryXmaxUpload, slotUsage } from '../lib/garments.js';
 import { createGarment, readUpload } from '../lib/garmentUpload.js';
+import { fittingCharts, linkGarmentSizeChart } from '../sizing/charts.ts';
 import { requireAccount } from '../lib/guards.js';
 import { HttpError, isUniqueViolation } from '../lib/http.js';
 
@@ -172,25 +173,63 @@ export default async function adminGarmentRoutes(app, { ctx }) {
   // 编辑：字段与上传表单同名、同校验（价格为元的字符串，场景为逗号分隔的 id）
   const EDITABLE = ['title', 'gender', 'setType', 'categoryId', 'colorId', 'sceneIds', 'discountText', 'shopLocation',
     'suitPrice', 'topPrice', 'bottomPrice'];
+  // 编辑弹窗的「尺码表」下拉：按商家、品类、性别列出能挂的尺码表（规则与挂表校验同一个 chartFits）
+  app.get('/admin/size-chart-options', { schema: { querystring: {
+    type: 'object', additionalProperties: false, required: ['merchantId', 'gender'],
+    properties: {
+      merchantId: { type: 'integer', minimum: 1 },
+      categoryId: { type: 'integer', minimum: 1 },
+      gender: { type: 'string', minLength: 1, maxLength: 20 },
+    },
+  } } }, async (request) => {
+    const { merchantId, categoryId = null, gender } = request.query;
+    const brandName = db.prepare('SELECT brand_name FROM merchant WHERE account_id = ?').pluck().get(merchantId);
+    if (brandName === undefined) throw new HttpError(404, 'MERCHANT_NOT_FOUND', '商家不存在');
+    const items = fittingCharts(db, { merchantId, brandName, categoryId, gender }).map((c) => ({
+      id: c.id,
+      brand: c.brand,
+      sizeSystem: c.sizeSystem ?? '',
+      measurementKind: c.measurementKind ?? 'body',
+      own: (c.merchantId ?? null) === merchantId,
+      labels: c.rows.map((r) => r.label),
+    }));
+    return { items };
+  });
+
   app.patch('/admin/garments/:id', { schema: { params: idParams, body: {
     type: 'object', additionalProperties: false, required: ['title', 'gender'],
-    properties: Object.fromEntries(EDITABLE.map((k) => [k, { type: 'string', maxLength: 400 }])),
+    properties: {
+      ...Object.fromEntries(EDITABLE.map((k) => [k, { type: 'string', maxLength: 400 }])),
+      sizeChartId: { anyOf: [{ type: 'null' }, { type: 'integer', minimum: 1 }] },
+    },
   } } }, async (request) => {
     const g = loadGarment(request.params.id);
-    const input = parseGarmentFields(loadDicts(db), request.body);
+    const { sizeChartId, ...fields } = request.body;
+    const input = parseGarmentFields(loadDicts(db), fields);
     const next = {
       title: input.title, gender: input.gender, set_type: input.setType, category_id: input.categoryId,
       color_id: input.colorId, scene_ids: JSON.stringify(input.sceneIds), discount_text: input.discountText,
       shop_location: input.shopLocation, suit_price_fen: input.suitPriceFen, top_price_fen: input.topPriceFen,
       bottom_price_fen: input.bottomPriceFen,
     };
-    const changed = Object.keys(next).filter((col) => (g[col] ?? null) !== next[col]);
+    const fieldChanges = Object.keys(next).filter((col) => (g[col] ?? null) !== next[col]);
+    // 不传 sizeChartId 表示尺码表不动
+    const chartBefore = g.size_chart_id ?? null;
+    const chartAfter = sizeChartId === undefined ? chartBefore : sizeChartId;
+    const chartChanged = chartAfter !== chartBefore;
+    const fitChanged = fieldChanges.includes('category_id') || fieldChanges.includes('gender');
+    const changed = chartChanged ? [...fieldChanges, 'size_chart_id'] : fieldChanges;
     if (changed.length) {
       db.transaction(() => {
         const cols = Object.keys(next);
         db.prepare(`UPDATE garment SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ? WHERE id = ? AND deleted_at IS NULL`)
           .run(...cols.map((c) => next[c]), now(), g.id);
-        audit(request, 'garment.update', 'garment', g.id, { merchantId: g.merchant_id, changed });
+        // 按改后的品类、性别校验尺码表；改了品类或性别、原尺码表对不上时整笔回滚
+        if (chartChanged || (fitChanged && chartAfter !== null)) linkGarmentSizeChart(db, g.id, chartAfter);
+        audit(request, 'garment.update', 'garment', g.id, {
+          merchantId: g.merchant_id, changed,
+          ...(chartChanged ? { sizeChart: { from: chartBefore, to: chartAfter } } : {}),
+        });
       })();
     }
     return { garment: brandView(g.id), changed };

@@ -21,7 +21,7 @@ const ACCEPT = 'image/jpeg,image/png,image/webp';
 const yuan = (fen) => (fen === null || fen === undefined ? '' : String(Number((fen / 100).toFixed(2))));
 const blank = () => ({
   merchantId: null, title: '', gender: 'female', setType: '', categoryId: null, colorId: null, sceneIds: [],
-  suitPrice: '', topPrice: '', bottomPrice: '', discountText: '', shopLocation: '',
+  suitPrice: '', topPrice: '', bottomPrice: '', discountText: '', shopLocation: '', sizeChartId: null,
 });
 const form = reactive(blank());
 const image = ref(null);
@@ -29,6 +29,52 @@ const reference = ref(null);
 const imageInput = ref(null);
 const referenceInput = ref(null);
 const saving = ref(false);
+// 尺码表下拉：按商家、品类、性别向服务端要能挂的表（规则与保存时的校验同一条）
+const chartOptions = ref([]);
+const chartsLoading = ref(false);
+let chartSeq = 0;
+const originalChartId = computed(() => props.garment?.sizeChartId ?? null);
+const fitChanged = computed(() => editing.value &&
+  (form.categoryId !== (props.garment.categoryId ?? null) || form.gender !== props.garment.gender));
+
+async function loadChartOptions() {
+  if (!editing.value || !open.value) return;
+  const seq = ++chartSeq;
+  if (form.categoryId === null || form.categoryId === '') {
+    chartOptions.value = [];
+    if (fitChanged.value) form.sizeChartId = null;
+    return;
+  }
+  chartsLoading.value = true;
+  try {
+    const res = await api('admin/size-chart-options', {
+      query: { merchantId: props.garment.merchantId, categoryId: form.categoryId, gender: form.gender },
+    });
+    if (seq !== chartSeq) return;
+    chartOptions.value = Array.isArray(res?.items) ? res.items : [];
+    // 改了品类或性别后原来的表对不上：清空，让人重新选；没改则保留原关联（哪怕那张表后来停用了）
+    if (fitChanged.value && form.sizeChartId !== null && !chartOptions.value.some((c) => c.id === form.sizeChartId)) {
+      form.sizeChartId = null;
+    }
+  } catch (e) {
+    if (seq === chartSeq) { chartOptions.value = []; ElMessage.error(e.message || '尺码表加载失败'); }
+  } finally {
+    if (seq === chartSeq) chartsLoading.value = false;
+  }
+}
+watch(() => [form.categoryId, form.gender], () => { loadChartOptions(); });
+
+const chartLabel = (c) => [c.brand, c.sizeSystem || 'INTL', c.measurementKind === 'garment' ? '成衣' : '净体',
+  c.labels.join('/') || '无尺码行', c.own ? '本店' : '平台'].join(' · ');
+// 原关联的表不在可选项里（已停用等）时，仍显示一项，避免下拉框里只露出数字
+const chartChoices = computed(() => {
+  const list = chartOptions.value.map((c) => ({ id: c.id, label: chartLabel(c) }));
+  if (form.sizeChartId !== null && !list.some((c) => c.id === form.sizeChartId)) {
+    list.unshift({ id: form.sizeChartId, label: `#${form.sizeChartId}（当前关联，已停用或不在可选范围）` });
+  }
+  return list;
+});
+const chartText = (id) => (id === null ? '不挂' : chartChoices.value.find((c) => c.id === id)?.label ?? `#${id}`);
 
 watch(open, (v) => {
   if (!v) return;
@@ -37,7 +83,10 @@ watch(open, (v) => {
     title: g.title, gender: g.gender, setType: g.setType ?? '', categoryId: g.categoryId ?? null, colorId: g.colorId ?? null,
     sceneIds: [...(g.sceneIds ?? [])], suitPrice: yuan(g.suitPriceFen), topPrice: yuan(g.topPriceFen),
     bottomPrice: yuan(g.bottomPriceFen), discountText: g.discountText ?? '', shopLocation: g.shopLocation ?? '',
+    sizeChartId: g.sizeChartId ?? null,
   } : {});
+  chartOptions.value = [];
+  loadChartOptions();
   image.value = null;
   reference.value = null;
   if (imageInput.value) imageInput.value.value = '';
@@ -74,15 +123,18 @@ async function submit() {
   const bad = problem();
   if (bad) { ElMessage.warning(bad); return; }
   const title = form.title.trim();
+  const chartChanged = editing.value && form.sizeChartId !== originalChartId.value;
   const message = editing.value
-    ? `保存对「${props.garment.brandName}」的「${title}」的修改？修改后设备上立即生效。`
+    ? `保存对「${props.garment.brandName}」的「${title}」的修改？${chartChanged ? `尺码表改为「${chartText(form.sizeChartId)}」。` : ''}修改后设备上立即生效。`
     : `替「${merchantName(form.merchantId)}」上传「${title}」？会占用该商家的格位，按平台规则训练等待后自动上架。`;
   const ok = await ElMessageBox.confirm(message, editing.value ? '确认修改' : '确认新增', { type: 'info' }).catch(() => false);
   if (!ok) return;
   saving.value = true;
   try {
     if (editing.value) {
-      const res = await api(`admin/garments/${props.garment.id}`, { method: 'PATCH', body: fields() });
+      // 只在尺码表真的换了时才发 sizeChartId，避免保存其它字段时误解除已停用表的关联
+      const body = chartChanged ? { ...fields(), sizeChartId: form.sizeChartId } : fields();
+      const res = await api(`admin/garments/${props.garment.id}`, { method: 'PATCH', body });
       ElMessage.success(res?.changed?.length ? '已保存' : '没有改动');
     } else {
       const body = new FormData();
@@ -141,6 +193,17 @@ async function submit() {
         <el-select v-model="form.categoryId" clearable placeholder="选填" aria-label="品类" class="wide">
           <el-option v-for="d in dicts.category" :key="d.id" :label="d.name" :value="d.id" />
         </el-select>
+      </el-form-item>
+      <el-form-item v-if="editing" label="尺码表">
+        <el-select v-model="form.sizeChartId" clearable :loading="chartsLoading" :disabled="!form.categoryId"
+          :placeholder="form.categoryId ? (chartOptions.length ? '不挂' : '该品牌这个品类还没有可用的尺码表') : '先选品类'"
+          aria-label="尺码表" class="wide" @clear="form.sizeChartId = null">
+          <el-option v-for="c in chartChoices" :key="c.id" :label="c.label" :value="c.id" />
+        </el-select>
+        <div class="tip">体态识别按这张表给顾客推荐尺码；只列本品牌、同品类、性别相符的启用尺码表。没有可选的，先去「品牌尺码表」里建。</div>
+      </el-form-item>
+      <el-form-item v-else label="尺码表">
+        <div class="tip">上传后在「编辑」里挂尺码表</div>
       </el-form-item>
       <el-form-item label="主色">
         <el-select v-model="form.colorId" clearable placeholder="选填" aria-label="主色" class="wide">
