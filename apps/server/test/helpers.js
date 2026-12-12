@@ -9,10 +9,12 @@ import { createLocalStorage } from '../src/lib/storage.js';
 export const ADMIN = { username: 'root', password: 'admin-pass-1234' };
 
 /** 内存库 + 假 Xmax + 可拨动时钟 */
-export async function makeApp({ env = {}, fetchImpl, uploadLimits, logger, billing = 'points' } = {}) {
+export async function makeApp({ env = {}, fetchImpl, uploadLimits, logger, billing = 'points', featureGate = false } = {}) {
   const db = openDb(':memory:');
   // 既有测试按积分计费；按小时的测试传 billing: 'hourly'
   db.prepare("UPDATE setting SET value = ? WHERE key = 'domestic_billing'").run(billing);
+  // 既有测试不收起增值服务；测增值服务的传 featureGate: true
+  db.prepare("UPDATE setting SET value = ? WHERE key = 'merchant_feature_gate'").run(featureGate ? 'on' : 'off');
   let clock = Date.UTC(2026, 9, 30, 8, 0, 0);
   const now = () => clock;
   const config = loadConfig({

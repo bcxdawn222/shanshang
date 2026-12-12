@@ -1,8 +1,9 @@
 import { HttpError } from './http.js';
+import { BOOST_TRAIN_MINUTES, ownsFeature } from './merchantFeatures.ts';
 
 /**
  * 国内新服饰训练等待（上传后多少分钟自动上架）。
- * 取值顺序：商家覆盖（train_min/max_minutes 都有值）→ 平台默认（setting domestic_train_*）→ 50–70 分钟。
+ * 取值顺序：提速包（5–10 分钟）→ 商家覆盖（train_min/max_minutes 都有值）→ 平台默认（setting domestic_train_*）→ 50–70 分钟。
  * 海外版另走 overseas_train_*，不在这里。
  */
 export const DOMESTIC_TRAIN_DEFAULT = Object.freeze({ min: 50, max: 70 });
@@ -21,7 +22,11 @@ export function domesticTrainSettings(db) {
 }
 
 /** @returns {{ minMs: number, maxMs: number }} */
-export function domesticTrainWindow(db, merchantId) {
+export function domesticTrainWindow(db, merchantId, now = Date.now()) {
+  // 开通了「渲染训练时长提速包」：5–10 分钟，优先于商家单独设置和平台默认
+  if (ownsFeature(db, merchantId, 'train_boost', now)) {
+    return { minMs: BOOST_TRAIN_MINUTES.min * 60_000, maxMs: BOOST_TRAIN_MINUTES.max * 60_000 };
+  }
   const own = db
     .prepare('SELECT train_min_minutes AS min, train_max_minutes AS max FROM merchant WHERE account_id = ?')
     .get(merchantId);

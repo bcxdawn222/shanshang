@@ -1,5 +1,6 @@
 import { reactive } from 'vue';
 import { parseEdition } from './api/overseas';
+import { parseFeatures } from './api/features';
 import { ApiError, api, bumpSessionEpoch } from './api.js';
 
 /** 全局状态：当前账号 + 平台设置（平台名、Logo、登录背景） */
@@ -7,6 +8,8 @@ export const store = reactive({
   account: null,
   loaded: false,
   edition: parseEdition(undefined),
+  /** 商家的增值服务开通情况（总后台账号为 null） */
+  features: null,
   settings: { platformName: '闪裳Live', logoUrl: '', loginBgUrl: '' },
 });
 
@@ -16,12 +19,14 @@ export async function loadMe() {
     const edition = parseEdition(response.edition);
     store.account = response.account;
     store.edition = edition;
+    store.features = parseFeatures(response.features);
     store.loaded = true;
   } catch (e) {
     // 仅在明确未登录（401）时确认会话为空；网络超时/5xx 保留 loaded=false 以便后续路由重新探测
     if (e instanceof ApiError && e.status === 401) {
       store.account = null;
       store.edition = parseEdition(undefined);
+      store.features = null;
       store.loaded = true;
     } else if (!(e instanceof ApiError)) {
       throw e;
@@ -47,6 +52,7 @@ export async function logout() {
     bumpSessionEpoch();
     store.account = null;
     store.edition = parseEdition(undefined);
+    store.features = null;
     store.loaded = true;
   }
 }

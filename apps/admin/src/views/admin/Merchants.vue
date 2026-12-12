@@ -61,7 +61,7 @@
         <el-tag :type="row.uiMode === 'overseas' ? 'success' : 'info'">{{ row.uiMode === 'overseas' ? at('海外', 'Overseas') : at('国内', 'Domestic') }}</el-tag>
         <el-button link :loading="isBusy(row, 'uiMode')" :disabled="busyId !== null || batchAction !== ''" @click="switchUiMode(row)">{{ row.uiMode === 'overseas' ? at('切换国内', 'Use domestic') : at('切换海外', 'Use overseas') }}</el-button>
       </template></el-table-column>
-      <el-table-column label="操作" width="380" fixed="right">
+      <el-table-column label="操作" width="450" fixed="right">
         <template #default="{ row }">
           <!-- 操作进行中：当前按钮转圈，所有行动作与批量操作互斥，防止确认框前后连点重复提交 -->
           <template v-if="row.status === 'pending' || row.status === 'rejected'">
@@ -72,6 +72,8 @@
             @click="slotMerchant = row; slotsOpen = true">格位设置</el-button>
           <el-button link type="primary" :disabled="busyId !== null || batchAction !== ''"
             @click="editMerchant = row; editOpen = true">编辑</el-button>
+          <el-button v-if="row.uiMode !== 'overseas'" link type="primary" :disabled="busyId !== null || batchAction !== ''"
+            @click="featureMerchant = row; featuresOpen = true">增值服务</el-button>
           <el-button link :loading="isBusy(row, 'resetPassword')" :disabled="busyId !== null || batchAction !== ''" @click="resetPassword(row)">重置密码</el-button>
           <!-- ACC-07：跳到数据统计并按该商家筛选 -->
           <el-button link type="primary" @click="viewStats(row)">数据</el-button>
@@ -83,6 +85,7 @@
     </el-table>
     <MerchantSlots v-model="slotsOpen" :merchant="slotMerchant" @saved="load" />
     <MerchantEditDialog v-model="editOpen" :merchant="editMerchant" @saved="load" />
+    <MerchantFeaturesDialog v-model="featuresOpen" :merchant="featureMerchant" />
   </div>
 </template>
 
@@ -96,6 +99,7 @@ import { api } from '../../api.js';
 import LoadError from '../../components/LoadError.vue';
 import MerchantSlots from '../../components/garments/MerchantSlots.vue';
 import MerchantEditDialog from '../../components/merchants/MerchantEditDialog.vue';
+import MerchantFeaturesDialog from '../../components/merchants/MerchantFeaturesDialog.vue';
 import { useListQuery } from '../../composables/useListQuery.js';
 import { STATUS_TAG, STATUS_TEXT, fmtTime } from '../../store.js';
 
@@ -105,6 +109,8 @@ const slotMerchant = ref(null);
 const slotsOpen = ref(false);
 const editMerchant = ref(null);
 const editOpen = ref(false);
+const featuresOpen = ref(false);
+const featureMerchant = ref(null);
 // 本地搜索；status 与关键字同步到 URL，须在首次 load 前恢复
 const { keyword, filtered, emptyText } = useListQuery(
   items,

@@ -4,6 +4,7 @@ import { writeAudit } from '../lib/audit.js';
 import { HttpError, isUniqueViolation } from '../lib/http.js';
 import { dummyVerify, hashPassword, verifyPassword } from '../lib/password.js';
 import { SESSION_COOKIE, createSession, revokeAllSessions, revokeSession } from '../lib/session.js';
+import { featureStates } from '../lib/merchantFeatures.ts';
 
 const loginBody = {
   type: 'object',
@@ -137,7 +138,8 @@ export default async function authRoutes(app, { ctx }) {
 
   app.get('/auth/me', async (request) => {
     if (!request.account) throw new HttpError(401, 'UNAUTHENTICATED', '请先登录');
-    return { account: getAccountView(db, request.account.id), edition: editionView(db, ctx.config, request.account) };
+    const features = request.account.role === 'merchant' ? featureStates(db, request.account.id, now()) : null;
+    return { account: getAccountView(db, request.account.id), edition: editionView(db, ctx.config, request.account), features };
   });
 
   // 改密后所有旧会话失效，当前设备重新签发一个会话（SET-01）

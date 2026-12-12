@@ -128,6 +128,7 @@ import {
   Sunny,
   Switch as SwitchIcon,
   User,
+  Present,
 } from '@element-plus/icons-vue';
 import { computed, nextTick, onBeforeUnmount, ref, watch, watchEffect } from 'vue';
 import { ElMessage } from 'element-plus';
@@ -137,6 +138,7 @@ import { GlassNavbar } from '../components/glass/index.js';
 import { useLowPointsJump } from '../composables/useLowPointsJump';
 import { useComputeBalanceAlert } from '../composables/useComputeBalanceAlert';
 import { adminOverseasRoutes } from '../api/overseas';
+import { allowedMerchantPages } from '../api/features';
 import { logout, store } from '../store.js';
 import { applyTheme, merchantTheme, setMerchantTheme } from '../theme.js';
 import { adminLocale, at, toggleAdminLocale, trNavTitle } from '../i18n.ts';
@@ -226,7 +228,17 @@ const domesticMenus = computed(() =>
         { path: '/merchant/settings', title: '设置', icon: Setting },
       ],
 );
+// 国内商家开着「功能收起」时：只留我的服饰、开通了的增值服务页面、增值服务、修改密码
+const merchantPages = computed(() => (isAdmin.value ? null : allowedMerchantPages(store.features)));
 const menus = computed(() => {
+  if (!isOverseas.value && merchantPages.value) {
+    const allow = merchantPages.value;
+    return [
+      ...domesticMenus.value.filter((m) => m.path && m.path !== '/merchant/settings' && allow.includes(m.path)),
+      { path: '/merchant/services', title: '增值服务', icon: Present },
+      { path: '/merchant/password', title: '修改密码', icon: Lock },
+    ];
+  }
   if (!isOverseas.value) return domesticMenus.value;
   if (!isAdmin.value) return [
     { path: '/merchant/overseas/upload', title: '服饰上传', icon: Picture },

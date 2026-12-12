@@ -3,6 +3,7 @@ import { createRouter, createWebHashHistory } from 'vue-router';
 import { loadMe, store } from './store.js';
 import { adminOverseasRoutes, merchantOverseasRoutes } from './api/overseas';
 import { adminLocale, at, trNavTitle } from './i18n';
+import { allowedMerchantPages } from './api/features';
 
 // hash 路由：nginx 不用配回退规则
 const routes = [
@@ -67,6 +68,7 @@ const routes = [
       { path: 'contact', component: () => import('./views/merchant/Contact.vue'), meta: { title: '联系我们' } },
       { path: 'feedback', component: () => import('./views/merchant/Feedback.vue'), meta: { title: '留言反馈' } },
       { path: 'tip', component: () => import('./views/merchant/Tip.vue'), meta: { title: '打赏作者' } },
+      { path: 'services', component: () => import('./views/merchant/Services.vue'), meta: { title: '增值服务' } },
       { path: 'password', component: () => import('./views/Password.vue'), meta: { title: '修改密码' } },
     ],
   },
@@ -86,6 +88,14 @@ router.beforeEach(async (to) => {
     if (store.edition.uiMode === 'overseas') {
       const allowed = role === 'admin' ? adminOverseasRoutes : merchantOverseasRoutes;
       if (!allowed.includes(to.path)) return role === 'admin' ? '/admin/merchants' : '/merchant/overseas/upload';
+    }
+    // 国内商家：没开通的增值服务页面进不去，转到增值服务页（账号概览等默认页转到我的服饰）
+    if (role === 'merchant') {
+      const pages = allowedMerchantPages(store.features);
+      if (pages && !pages.includes(to.path)) {
+        const locked = store.features?.items.some((i) => i.page === to.path);
+        return locked && to.path !== '/merchant/home' ? '/merchant/services' : '/merchant/garments';
+      }
     }
     return true;
   }

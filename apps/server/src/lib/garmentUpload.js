@@ -71,7 +71,7 @@ export async function createGarment(ctx, request, merchantId, upload, auditDetai
     const overseas = effectiveUiMode(db, ctx.config, merchantId) === 'overseas';
     const settings = overseasSettings(db, ctx.config);
     // 国内：商家覆盖 → 平台默认（可在平台设置改）；海外沿用 overseas_train_*
-    const domestic = overseas ? null : domesticTrainWindow(db, merchantId);
+    const domestic = overseas ? null : domesticTrainWindow(db, merchantId, t);
     const availableAt = t + randomInt(overseas ? settings.overseasTrainMinMinutes * 60000 : domestic.minMs,
       (overseas ? settings.overseasTrainMaxMinutes * 60000 : domestic.maxMs) + 1);
     const confirmMode = overseas ? settings.garmentConfirmMode : 'auto';

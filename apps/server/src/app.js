@@ -61,6 +61,8 @@ import { redact } from './security/events.ts';
 import deviceAgent from './routes/deviceAgent.ts';
 import { createVoiceProvider } from './agent/provider.ts';
 import { AgentBudget } from './agent/budget.ts';
+import adminMerchantFeaturesRoutes from './routes/adminMerchantFeatures.ts';
+import { FEATURES, canUse, gatedFeature } from './lib/merchantFeatures.ts';
 
 // 服饰图单张上限
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
@@ -167,6 +169,15 @@ export async function buildApp({
       throw new HttpError(403, 'EDITION_FEATURE_DISABLED', '当前版本未开放此功能 / This feature is not available in this edition');
     }
   });
+  // 增值服务：国内商家没开通的功能，接口也挡住（海外商家走上面的海外白名单）
+  app.addHook('onRequest', async request => {
+    if (request.account?.role !== 'merchant') return;
+    const feature = gatedFeature(request.routeOptions.url);
+    if (!feature || effectiveUiMode(db, config, request.account.id) === 'overseas') return;
+    if (!canUse(db, request.account.id, feature, now())) {
+      throw new HttpError(403, 'FEATURE_LOCKED', `「${FEATURES[feature].label}」是增值服务，开通后才能使用`);
+    }
+  });
   ctx.security = createSecurity(ctx);
   ctx.security.install(app);
   app.decorate('security', ctx.security);
@@ -268,6 +279,7 @@ export async function buildApp({
     adminCharacterAds,
     adminHourlyRoutes,
     adminHourSettlementRoutes,
+    adminMerchantFeaturesRoutes,
     deviceHoursRoutes,
   ]) {
     await app.register(routes, { prefix: '/api', ctx });
