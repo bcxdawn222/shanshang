@@ -31,12 +31,17 @@
               <el-switch v-model="row.isDemo" :before-change="() => toggleDemo(row)" :aria-label="`${row.code} 设为演示机`" />
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="110" fixed="right">
+          <el-table-column label="操作" width="150" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" :disabled="!row.merchantId" @click="openAdjust(row)">调整时长</el-button>
+              <el-button link type="primary" @click="openLedger(row)">流水</el-button>
             </template>
           </el-table-column>
         </el-table>
+      </el-tab-pane>
+
+      <el-tab-pane label="使用明细" name="usage">
+        <HourUsagePanel v-if="tab === 'usage'" />
       </el-tab-pane>
 
       <el-tab-pane label="月度统计" name="stats">
@@ -44,9 +49,13 @@
           <el-date-picker v-model="month" type="month" value-format="YYYY-MM" :clearable="false" aria-label="选择月份"
             @change="loadStats" />
           <span class="total num">应结合计 ¥{{ yuan(stats?.settleTotalFen ?? 0) }}</span>
+          <span class="total num">线下已收 ¥{{ yuan(stats?.offlineTotalFen ?? 0) }}</span>
           <el-button :disabled="!stats?.merchants.length" @click="onExport">导出</el-button>
         </div>
-        <p class="hint">应结金额 = 当月充值小时 × 结算单价；赠送和演示机不算。人工调整的时长不计入充值。</p>
+        <p class="hint">
+          应结金额 = 当月设备上扫码充值的小时 × 结算单价，是商家欠你们的；「线下已收」是商家已经付给你们、你们手动登记的，不进应结，不会重复收。
+          赠送、补偿、活动赠送、演示机都不收钱。
+        </p>
         <LoadError v-if="statsError" :message="statsError" :loading="loadingStats" @retry="loadStats" />
         <el-table v-else v-loading="loadingStats" :data="stats?.merchants ?? []" row-key="merchantId" border stripe>
           <template #empty><el-empty :image-size="80" description="这个月没有记录" /></template>
@@ -73,55 +82,35 @@
           <el-table-column label="应结金额" width="110" align="center" class-name="num">
             <template #default="{ row }">¥{{ yuan(row.settleFen) }}</template>
           </el-table-column>
+          <el-table-column label="线下已收" width="130" align="center" class-name="num">
+            <template #default="{ row }">{{ row.offlineHours ? `${row.offlineHours} 小时 · ¥${yuan(row.offlineFen)}` : '-' }}</template>
+          </el-table-column>
           <el-table-column prop="usedGift" label="用赠送" width="80" align="center" class-name="num" />
           <el-table-column prop="usedPaid" label="用充值" width="80" align="center" class-name="num" />
           <el-table-column prop="usedDemo" label="演示使用" width="90" align="center" class-name="num" />
-          <el-table-column prop="giftHours" label="本月赠送" width="90" align="center" class-name="num" />
+          <el-table-column prop="giftHours" label="新设备赠送" width="100" align="center" class-name="num" />
+          <el-table-column prop="compensationHours" label="补偿" width="70" align="center" class-name="num" />
+          <el-table-column prop="promoHours" label="活动赠送" width="90" align="center" class-name="num" />
           <el-table-column prop="remainingHours" label="剩余小时" width="90" align="center" class-name="num" />
         </el-table>
       </el-tab-pane>
     </el-tabs>
 
-    <el-dialog v-model="adjustOpen" title="调整时长" width="440px" :show-close="!adjusting"
-      :close-on-click-modal="!adjusting" :close-on-press-escape="!adjusting">
-      <el-form label-width="80px">
-        <el-form-item label="设备">{{ target?.code }} · {{ target?.brandName }}</el-form-item>
-        <el-form-item label="当前">赠送 {{ target?.giftHours ?? 0 }} 小时，充值 {{ target?.paidHours ?? 0 }} 小时</el-form-item>
-        <el-form-item label="类型">
-          <el-radio-group v-model="form.bucket" :disabled="adjusting">
-            <el-radio value="paid">充值时长</el-radio>
-            <el-radio value="gift">赠送时长</el-radio>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="加 / 减">
-          <el-radio-group v-model="form.sign" :disabled="adjusting">
-            <el-radio :value="1">增加</el-radio>
-            <el-radio :value="-1">扣减</el-radio>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="小时数">
-          <el-input-number v-model="form.hours" :min="1" :max="1000" :precision="0" :disabled="adjusting" aria-label="小时数" />
-        </el-form-item>
-        <el-form-item label="原因">
-          <el-input v-model="form.note" type="textarea" :rows="2" maxlength="200" show-word-limit :disabled="adjusting"
-            placeholder="必填，会记入操作日志" aria-label="调整原因" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button :disabled="adjusting" @click="adjustOpen = false">取消</el-button>
-        <el-button type="primary" :loading="adjusting" @click="submitAdjust">确定</el-button>
-      </template>
-    </el-dialog>
+    <HourAdjustDialog v-model="adjustOpen" :device="target" @saved="onAdjusted" />
+    <HourLedgerDrawer v-model="ledgerOpen" :device="ledgerTarget" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import LoadError from '../../components/LoadError.vue';
+import HourAdjustDialog from '../../components/hourly/HourAdjustDialog.vue';
+import HourLedgerDrawer from '../../components/hourly/HourLedgerDrawer.vue';
+import HourUsagePanel from '../../components/hourly/HourUsagePanel.vue';
 import { fmtTime } from '../../store.js';
 import { exportCsv } from '../../composables/useCsvExport.js';
-import { adjustHours, hourStats, listHourDevices, setDemo, type BillingMode, type HourBucket, type HourDevice, type HourStats } from '../../api/hourly';
+import { hourStats, listHourDevices, setDemo, type BillingMode, type HourDevice, type HourStats } from '../../api/hourly';
 
 const errorText = (e: unknown, fallback: string) => (e instanceof Error && e.message ? e.message : fallback);
 const yuan = (fen: number) => (fen / 100).toFixed(2);
@@ -130,7 +119,7 @@ const thisMonth = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-const tab = ref<'devices' | 'stats'>('devices');
+const tab = ref<'devices' | 'usage' | 'stats'>('devices');
 const mode = ref<BillingMode>('hourly');
 
 const devices = ref<HourDevice[]>([]);
@@ -175,35 +164,23 @@ async function toggleDemo(row: HourDevice): Promise<boolean> {
   return false;
 }
 
+// 人工调整（四种类型）在弹窗组件里；调完刷新这一行和月度统计
 const adjustOpen = ref(false);
-const adjusting = ref(false);
 const target = ref<HourDevice | null>(null);
-const form = reactive<{ bucket: HourBucket; sign: 1 | -1; hours: number; note: string }>({ bucket: 'paid', sign: 1, hours: 1, note: '' });
-
 function openAdjust(row: HourDevice) {
   target.value = row;
-  Object.assign(form, { bucket: 'paid', sign: 1, hours: 1, note: '' });
   adjustOpen.value = true;
 }
+function onAdjusted(device: HourDevice) {
+  replaceDevice(device);
+  loadStats();
+}
 
-async function submitAdjust() {
-  const row = target.value;
-  if (!row || adjusting.value) return;
-  const note = form.note.trim();
-  if (!note) { ElMessage.error('请填写调整原因'); return; }
-  const kind = form.bucket === 'paid' ? '充值时长' : '赠送时长';
-  const ok = await ElMessageBox.confirm(
-    `给「${row.code}」${form.sign > 0 ? '增加' : '扣减'} ${form.hours} 小时${kind}？原因：${note}`, '确认调整', { type: 'warning' },
-  ).then(() => true, () => false);
-  if (!ok) return;
-  adjusting.value = true;
-  try {
-    const res = await adjustHours(row.deviceId, { bucket: form.bucket, hours: form.sign * form.hours, note });
-    replaceDevice(res.device);
-    ElMessage.success('时长已调整');
-    adjustOpen.value = false;
-  } catch (e) { ElMessage.error(errorText(e, '调整失败')); }
-  finally { adjusting.value = false; }
+const ledgerOpen = ref(false);
+const ledgerTarget = ref<HourDevice | null>(null);
+function openLedger(row: HourDevice) {
+  ledgerTarget.value = row;
+  ledgerOpen.value = true;
 }
 
 const month = ref(thisMonth());
@@ -230,10 +207,14 @@ function onExport() {
     { label: '充值小时', value: 'rechargeHours' },
     { label: '结算单价（元）', value: (r: { settlePriceFen: number }) => yuan(r.settlePriceFen) },
     { label: '应结金额（元）', value: (r: { settleFen: number }) => yuan(r.settleFen) },
+    { label: '线下已收小时', value: 'offlineHours' },
+    { label: '线下已收金额（元）', value: (r: { offlineFen: number }) => yuan(r.offlineFen) },
     { label: '用赠送', value: 'usedGift' },
     { label: '用充值', value: 'usedPaid' },
     { label: '演示使用', value: 'usedDemo' },
-    { label: '本月赠送', value: 'giftHours' },
+    { label: '新设备赠送', value: 'giftHours' },
+    { label: '补偿', value: 'compensationHours' },
+    { label: '活动赠送', value: 'promoHours' },
     { label: '剩余小时', value: 'remainingHours' },
   ], rows);
 }

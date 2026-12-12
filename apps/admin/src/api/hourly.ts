@@ -19,6 +19,7 @@ export interface HourDevice {
   lastUsedAt: number | null;
 }
 
+/** rechargeHours 只含扫码充值（进应结）；线下收款单列 offlineHours / offlineFen（已收，不进应结） */
 export interface HourUsage {
   rechargeHours: number;
   usedGift: number;
@@ -26,6 +27,10 @@ export interface HourUsage {
   usedDemo: number;
   giftHours: number;
   remainingHours: number;
+  offlineHours: number;
+  offlineFen: number;
+  compensationHours: number;
+  promoHours: number;
 }
 export interface HourDeviceStat extends HourUsage { deviceId: number; code: string; name: string; isDemo: boolean }
 export interface HourMerchantStat extends HourUsage {
@@ -35,9 +40,34 @@ export interface HourMerchantStat extends HourUsage {
   settleFen: number;
   devices: HourDeviceStat[];
 }
-export interface HourStats { month: string; mode: BillingMode; settleTotalFen: number; merchants: HourMerchantStat[] }
+export interface HourStats { month: string; mode: BillingMode; settleTotalFen: number; offlineTotalFen: number; merchants: HourMerchantStat[] }
 
-const USAGE_KEYS = ['rechargeHours', 'usedGift', 'usedPaid', 'usedDemo', 'giftHours', 'remainingHours'] as const;
+/** 人工调整四种（服务端 lib/hourDetail.ts 同一份规则） */
+export type AdjustKind = 'offline' | 'compensation' | 'promo' | 'correction';
+export type PayMethod = 'wechat' | 'alipay' | 'bank' | 'cash' | 'other';
+export const ADJUST_KIND_TEXT: Record<AdjustKind, string> = {
+  offline: '线下收款充值', compensation: '补偿', promo: '活动赠送', correction: '纠错',
+};
+export const PAY_METHOD_TEXT: Record<PayMethod, string> = {
+  wechat: '微信', alipay: '支付宝', bank: '银行转账', cash: '现金', other: '其他',
+};
+export interface AdjustBody {
+  kind: AdjustKind; hours: number; note: string; bucket?: HourBucket; amountFen?: number; payMethod?: PayMethod; voucherNo?: string;
+}
+export interface WindowUsage { tryonCount: number; usedMs: number }
+export interface LedgerEntry {
+  id: number; type: string; source: string; label: string; bucket: string; hours: number; giftAfter: number; paidAfter: number;
+  note: string; amountFen: number | null; payMethod: string; voucherNo: string; actorName: string; createdAt: number;
+  windowEndsAt: number | null; usage: WindowUsage | null;
+}
+export interface UsageWindowRow {
+  deviceId: number; code: string; name: string; merchantId: number | null; brandName: string; bucket: string;
+  startedAt: number; windowEndsAt: number; tryonCount: number; usedMs: number; lowUse: boolean;
+}
+export interface UsageSummary { windows: number; usedMs: number; avgUsedMs: number; lowUseWindows: number; lowUseMs: number }
+
+const USAGE_KEYS = ['rechargeHours', 'usedGift', 'usedPaid', 'usedDemo', 'giftHours', 'remainingHours',
+  'offlineHours', 'offlineFen', 'compensationHours', 'promoHours'] as const;
 const isMode = (v: unknown): v is BillingMode => v === 'hourly' || v === 'points';
 
 function parseDevice(v: unknown): HourDevice {
@@ -87,7 +117,7 @@ export async function listHourDevices(): Promise<{ mode: BillingMode; items: Hou
   return { mode: v.mode, items: v.items.map(parseDevice) };
 }
 
-export async function adjustHours(deviceId: number, body: { bucket: HourBucket; hours: number; note: string }): Promise<{ device: HourDevice }> {
+export async function adjustHours(deviceId: number, body: AdjustBody): Promise<{ device: HourDevice }> {
   return parseDeviceResponse(await api(`admin/hourly/devices/${deviceId}/adjust`, { method: 'POST', body }));
 }
 
@@ -97,8 +127,55 @@ export async function setDemo(deviceId: number, isDemo: boolean): Promise<{ devi
 
 export async function hourStats(month: string): Promise<HourStats> {
   const v: unknown = await api('admin/hourly/stats', { query: { month } });
-  if (!record(v) || typeof v.month !== 'string' || !isMode(v.mode) || !finite(v.settleTotalFen) || !Array.isArray(v.merchants)) {
+  if (!record(v) || typeof v.month !== 'string' || !isMode(v.mode) || !finite(v.settleTotalFen) || !finite(v.offlineTotalFen) ||
+    !Array.isArray(v.merchants)) {
     return invalid();
   }
-  return { month: v.month, mode: v.mode, settleTotalFen: v.settleTotalFen, merchants: v.merchants.map(parseMerchantStat) };
+  return { month: v.month, mode: v.mode, settleTotalFen: v.settleTotalFen, offlineTotalFen: v.offlineTotalFen,
+    merchants: v.merchants.map(parseMerchantStat) };
+}
+
+function parseWindowUsage(v: unknown): WindowUsage | null {
+  if (v === null) return null;
+  if (!record(v) || !finite(v.tryonCount) || !finite(v.usedMs)) return invalid();
+  return { tryonCount: v.tryonCount, usedMs: v.usedMs };
+}
+
+const str = (v: unknown): v is string => typeof v === 'string';
+function parseLedgerEntry(v: unknown): LedgerEntry {
+  if (!record(v) || !finite(v.id) || !str(v.type) || !str(v.source) || !str(v.label) || !str(v.bucket) || !finite(v.hours) ||
+    !finite(v.giftAfter) || !finite(v.paidAfter) || !str(v.note) || !nullableNumber(v.amountFen) || !str(v.payMethod) ||
+    !str(v.voucherNo) || !str(v.actorName) || !finite(v.createdAt) || !nullableNumber(v.windowEndsAt)) return invalid();
+  return {
+    id: v.id, type: v.type, source: v.source, label: v.label, bucket: v.bucket, hours: v.hours, giftAfter: v.giftAfter,
+    paidAfter: v.paidAfter, note: v.note, amountFen: v.amountFen, payMethod: v.payMethod, voucherNo: v.voucherNo,
+    actorName: v.actorName, createdAt: v.createdAt, windowEndsAt: v.windowEndsAt, usage: parseWindowUsage(v.usage),
+  };
+}
+
+export async function deviceLedger(deviceId: number, month: string): Promise<{ month: string; items: LedgerEntry[] }> {
+  const v: unknown = await api(`admin/hourly/devices/${deviceId}/ledger`, { query: { month } });
+  if (!record(v) || !str(v.month) || !Array.isArray(v.items)) return invalid();
+  return { month: v.month, items: v.items.map(parseLedgerEntry) };
+}
+
+function parseUsageRow(v: unknown): UsageWindowRow {
+  if (!record(v) || !finite(v.deviceId) || !str(v.code) || !str(v.name) || !nullableNumber(v.merchantId) || !str(v.brandName) ||
+    !str(v.bucket) || !finite(v.startedAt) || !finite(v.windowEndsAt) || !finite(v.tryonCount) || !finite(v.usedMs) ||
+    typeof v.lowUse !== 'boolean') return invalid();
+  return {
+    deviceId: v.deviceId, code: v.code, name: v.name, merchantId: v.merchantId, brandName: v.brandName, bucket: v.bucket,
+    startedAt: v.startedAt, windowEndsAt: v.windowEndsAt, tryonCount: v.tryonCount, usedMs: v.usedMs, lowUse: v.lowUse,
+  };
+}
+
+export async function hourUsage(month: string): Promise<{ month: string; items: UsageWindowRow[]; summary: UsageSummary }> {
+  const v: unknown = await api('admin/hourly/usage', { query: { month } });
+  if (!record(v) || !str(v.month) || !Array.isArray(v.items) || !record(v.summary)) return invalid();
+  const s = v.summary;
+  if (!finite(s.windows) || !finite(s.usedMs) || !finite(s.avgUsedMs) || !finite(s.lowUseWindows) || !finite(s.lowUseMs)) return invalid();
+  return {
+    month: v.month, items: v.items.map(parseUsageRow),
+    summary: { windows: s.windows, usedMs: s.usedMs, avgUsedMs: s.avgUsedMs, lowUseWindows: s.lowUseWindows, lowUseMs: s.lowUseMs },
+  };
 }

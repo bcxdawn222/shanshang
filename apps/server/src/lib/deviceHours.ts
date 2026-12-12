@@ -48,8 +48,11 @@ interface LedgerInput {
   windowEndsAt?: number | null;
   note?: string;
   actorId?: number | null;
+  detail?: LedgerDetail;
   now: number;
 }
+/** 人工调整的来源与线下收款信息（迁移 036）；系统记账不填 */
+export interface LedgerDetail { source: string; amountFen: number | null; payMethod: string; voucherNo: string }
 
 function loadDevice(db: Db, deviceId: number): DeviceRow {
   const device = db.prepare<DeviceRow>(
@@ -64,10 +67,12 @@ function loadDevice(db: Db, deviceId: number): DeviceRow {
 function appendLedger(db: Db, e: LedgerInput): void {
   db.prepare(
     `INSERT INTO hour_ledger
-      (device_id, merchant_id, type, bucket, hours, gift_after, paid_after, order_no, rt_session_id, window_ends_at, note, actor_id, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (device_id, merchant_id, type, bucket, hours, gift_after, paid_after, order_no, rt_session_id, window_ends_at, note, actor_id,
+       source, amount_fen, pay_method, voucher_no, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(e.deviceId, e.merchantId, e.type, e.bucket, e.hours, e.giftAfter, e.paidAfter, e.orderNo ?? null,
-    e.rtSessionId ?? null, e.windowEndsAt ?? null, e.note ?? '', e.actorId ?? null, e.now);
+    e.rtSessionId ?? null, e.windowEndsAt ?? null, e.note ?? '', e.actorId ?? null,
+    e.detail?.source ?? '', e.detail?.amountFen ?? null, e.detail?.payMethod ?? '', e.detail?.voucherNo ?? '', e.now);
 }
 
 function saveAccount(db: Db, a: AccountRow, now: number): void {
@@ -211,6 +216,7 @@ export function addHours(db: Db, input: {
   orderNo?: string | null;
   note?: string;
   actorId?: number | null;
+  detail?: LedgerDetail;
   now: number;
 }): { duplicate: boolean; giftHours: number; paidHours: number } {
   if (!Number.isSafeInteger(input.hours) || input.hours === 0) {
@@ -234,7 +240,7 @@ export function addHours(db: Db, input: {
     appendLedger(db, {
       deviceId: input.deviceId, merchantId: account.merchant_id, type: input.type, bucket: input.bucket, hours: input.hours,
       giftAfter: next.gift_hours, paidAfter: next.paid_hours, orderNo: input.orderNo ?? null, note: input.note ?? '',
-      actorId: input.actorId ?? null, now: input.now,
+      actorId: input.actorId ?? null, detail: input.detail, now: input.now,
     });
     return { duplicate: false, giftHours: next.gift_hours, paidHours: next.paid_hours };
   })();

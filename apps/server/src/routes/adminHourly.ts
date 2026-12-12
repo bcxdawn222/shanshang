@@ -2,7 +2,8 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { requireAccount } from '../lib/guards.js';
 import { writeAudit } from '../lib/audit.js';
 import { HttpError } from '../lib/http.js';
-import { addHours, billingOptions, hoursView } from '../lib/deviceHours.ts';
+import { billingOptions, hoursView } from '../lib/deviceHours.ts';
+import { ADJUST_KINDS, PAY_METHODS, adjustDeviceHours, deviceLedger, usageDetail, type AdjustKind } from '../lib/hourDetail.ts';
 import type { PaymentContext } from '../payments/types.ts';
 
 /** 总后台：设备时长、人工调整、演示机开关、按月按商家的时长统计（spec/changes/hourly-channel-billing） */
@@ -31,9 +32,15 @@ interface DeviceRow { id: number; code: string; name: string; merchant_id: numbe
 interface UsageRow {
   merchant_id: number | null; device_id: number;
   recharge_hours: number; used_gift: number; used_paid: number; used_demo: number; gift_hours: number;
+  offline_hours: number; offline_fen: number; compensation_hours: number; promo_hours: number;
 }
-interface Usage { rechargeHours: number; usedGift: number; usedPaid: number; usedDemo: number; giftHours: number; remainingHours: number }
-const emptyUsage = (): Usage => ({ rechargeHours: 0, usedGift: 0, usedPaid: 0, usedDemo: 0, giftHours: 0, remainingHours: 0 });
+/** rechargeHours 只含扫码充值（进应结）；线下收款单列 offlineHours / offlineFen（已收，不进应结） */
+interface Usage {
+  rechargeHours: number; usedGift: number; usedPaid: number; usedDemo: number; giftHours: number; remainingHours: number;
+  offlineHours: number; offlineFen: number; compensationHours: number; promoHours: number;
+}
+const emptyUsage = (): Usage => ({ rechargeHours: 0, usedGift: 0, usedPaid: 0, usedDemo: 0, giftHours: 0, remainingHours: 0,
+  offlineHours: 0, offlineFen: 0, compensationHours: 0, promoHours: 0 });
 function addUsage(into: Usage, from: Usage): void {
   for (const key of Object.keys(into) as (keyof Usage)[]) into[key] += from[key];
 }
@@ -61,14 +68,22 @@ export default async function adminHourlyRoutes(app: FastifyInstance, { ctx }: {
     return { mode: billingOptions(db).domesticBilling, items: rows.map(d => deviceView(d, t)) };
   });
 
-  app.post<{ Params: { id: number }; Body: { bucket: 'gift' | 'paid'; hours: number; note: string } }>(
+  // 人工调整分四种：线下收款充值 / 补偿 / 活动赠送 / 纠错（规则见 lib/hourDetail.ts）
+  type AdjustBody = {
+    kind: AdjustKind; hours: number; note: string; bucket?: 'gift' | 'paid'; amountFen?: number; payMethod?: string; voucherNo?: string;
+  };
+  app.post<{ Params: { id: number }; Body: AdjustBody }>(
     '/admin/hourly/devices/:id/adjust',
     { schema: { params: idParams, body: {
-      type: 'object', additionalProperties: false, required: ['bucket', 'hours', 'note'],
+      type: 'object', additionalProperties: false, required: ['kind', 'hours', 'note'],
       properties: {
-        bucket: { type: 'string', enum: ['gift', 'paid'] },
+        kind: { type: 'string', enum: Object.keys(ADJUST_KINDS) },
         hours: { type: 'integer', minimum: -1000, maximum: 1000, not: { const: 0 } },
         note: { type: 'string', minLength: 1, maxLength: 200 },
+        bucket: { type: 'string', enum: ['gift', 'paid'] },
+        amountFen: { type: 'integer', minimum: 1, maximum: 100_000_000 },
+        payMethod: { type: 'string', enum: [...PAY_METHODS] },
+        voucherNo: { type: 'string', maxLength: 64 },
       },
     } } },
     async request => {
@@ -77,14 +92,41 @@ export default async function adminHourlyRoutes(app: FastifyInstance, { ctx }: {
       if (device.merchant_id === null) throw new HttpError(409, 'DEVICE_NOT_BOUND', '设备未绑定商家，不能调整时长');
       const note = request.body.note.trim();
       if (!note) throw new HttpError(400, 'BAD_REQUEST', '请填写调整原因');
-      const { bucket, hours } = request.body;
+      const { kind, hours, bucket, amountFen, payMethod, voucherNo } = request.body;
       const t = now();
       return db.transaction(() => {
-        addHours(db, { deviceId: device.id, bucket, hours, type: 'ADJUST', note, actorId: actorId(request), now: t });
+        adjustDeviceHours(db, { deviceId: device.id, kind, hours, note, bucket, amountFen, payMethod, voucherNo, actorId: actorId(request), now: t });
         writeAudit(db, { actorId: actorId(request), action: 'device.hours_adjust', targetType: 'device', targetId: device.id,
-          detail: { bucket, hours, note }, ip: request.ip, now: t });
+          detail: { kind, bucket: ADJUST_KINDS[kind].bucket ?? bucket, hours, note, amountFen, payMethod, voucherNo }, ip: request.ip, now: t });
         return { device: deviceView(loadDevice(device.id)!, t) };
       })();
+    },
+  );
+
+  const monthQuery = { type: 'object', additionalProperties: false, properties: {
+    month: { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])$' },
+    merchantId: { type: 'integer', minimum: 1 },
+  } };
+
+  // 设备流水：这台设备当月每一笔增减、余额、谁操作的、为什么；扣时长那一条带这一小时的使用情况
+  app.get<{ Params: { id: number }; Querystring: { month?: string } }>(
+    '/admin/hourly/devices/:id/ledger', { schema: { params: idParams, querystring: monthQuery } },
+    async request => {
+      const device = loadDevice(request.params.id);
+      if (!device) throw new HttpError(404, 'DEVICE_NOT_FOUND', '设备不存在');
+      const month = request.query.month ?? currentMonth(now());
+      const { from, to } = monthRange(month);
+      return { month, device: deviceView(device, now()), items: deviceLedger(db, device.id, from, to) };
+    },
+  );
+
+  // 使用明细：当月每扣一小时一行，带试穿次数、实际用了多久；可按商家筛
+  app.get<{ Querystring: { month?: string; merchantId?: number } }>(
+    '/admin/hourly/usage', { schema: { querystring: monthQuery } },
+    async request => {
+      const month = request.query.month ?? currentMonth(now());
+      const { from, to } = monthRange(month);
+      return { month, ...usageDetail(db, { from, to, merchantId: request.query.merchantId ?? null }) };
     },
   );
 
@@ -121,7 +163,11 @@ export default async function adminHourlyRoutes(app: FastifyInstance, { ctx }: {
               COALESCE(SUM(CASE WHEN type = 'CONSUME' AND bucket = 'gift' THEN 1 END), 0) AS used_gift,
               COALESCE(SUM(CASE WHEN type = 'CONSUME' AND bucket = 'paid' THEN 1 END), 0) AS used_paid,
               COALESCE(SUM(CASE WHEN type = 'CONSUME' AND bucket = 'demo' THEN 1 END), 0) AS used_demo,
-              COALESCE(SUM(CASE WHEN type = 'GIFT' THEN hours END), 0) AS gift_hours
+              COALESCE(SUM(CASE WHEN type = 'GIFT' THEN hours END), 0) AS gift_hours,
+              COALESCE(SUM(CASE WHEN type = 'ADJUST' AND source = 'offline' THEN hours END), 0) AS offline_hours,
+              COALESCE(SUM(CASE WHEN type = 'ADJUST' AND source = 'offline' THEN amount_fen END), 0) AS offline_fen,
+              COALESCE(SUM(CASE WHEN type = 'ADJUST' AND source = 'compensation' THEN hours END), 0) AS compensation_hours,
+              COALESCE(SUM(CASE WHEN type = 'ADJUST' AND source = 'promo' THEN hours END), 0) AS promo_hours
          FROM hour_ledger WHERE created_at >= ? AND created_at < ? AND merchant_id IS NOT NULL
         GROUP BY merchant_id, device_id`,
     ).all(from, to);
@@ -147,7 +193,8 @@ export default async function adminHourlyRoutes(app: FastifyInstance, { ctx }: {
     for (const u of usage) {
       addUsage(entry(u.merchant_id!, u.device_id), {
         rechargeHours: u.recharge_hours, usedGift: u.used_gift, usedPaid: u.used_paid, usedDemo: u.used_demo,
-        giftHours: u.gift_hours, remainingHours: 0,
+        giftHours: u.gift_hours, remainingHours: 0, offlineHours: u.offline_hours, offlineFen: u.offline_fen,
+        compensationHours: u.compensation_hours, promoHours: u.promo_hours,
       });
     }
     for (const r of remaining) entry(r.merchant_id, r.device_id).remainingHours += r.remaining;
@@ -162,6 +209,7 @@ export default async function adminHourlyRoutes(app: FastifyInstance, { ctx }: {
     return {
       month, mode: billingOptions(db).domesticBilling,
       settleTotalFen: list.reduce((sum, m) => sum + m.settleFen, 0),
+      offlineTotalFen: list.reduce((sum, m) => sum + m.offlineFen, 0),
       merchants: list,
     };
   });

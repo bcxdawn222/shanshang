@@ -30,12 +30,12 @@ test('总后台：设备时长列表含赠送，人工调整必填原因且记�
   const row = list.items.find(i => i.deviceId === d.id);
   assert.deepEqual([row.brandName, row.giftHours, row.paidHours, row.isDemo], ['汉邦', 1, 0, false]);
 
-  assert.equal((await call('POST', `/api/admin/hourly/devices/${d.id}/adjust`, { bucket: 'paid', hours: 5, note: '' })).statusCode, 400);
-  assert.equal((await call('POST', `/api/admin/hourly/devices/${d.id}/adjust`, { bucket: 'paid', hours: 0, note: 'x' })).statusCode, 400);
-  const added = await call('POST', `/api/admin/hourly/devices/${d.id}/adjust`, { bucket: 'paid', hours: 5, note: '宿迁试用' });
+  assert.equal((await call('POST', `/api/admin/hourly/devices/${d.id}/adjust`, { kind: 'correction', bucket: 'paid', hours: 5, note: '' })).statusCode, 400);
+  assert.equal((await call('POST', `/api/admin/hourly/devices/${d.id}/adjust`, { kind: 'correction', bucket: 'paid', hours: 0, note: 'x' })).statusCode, 400);
+  const added = await call('POST', `/api/admin/hourly/devices/${d.id}/adjust`, { kind: 'correction', bucket: 'paid', hours: 5, note: '宿迁试用' });
   assert.equal(added.statusCode, 200);
   assert.equal(added.json().device.paidHours, 5);
-  const tooMuch = await call('POST', `/api/admin/hourly/devices/${d.id}/adjust`, { bucket: 'paid', hours: -6, note: '扣回' });
+  const tooMuch = await call('POST', `/api/admin/hourly/devices/${d.id}/adjust`, { kind: 'correction', bucket: 'paid', hours: -6, note: '扣回' });
   assert.equal(tooMuch.statusCode, 409);
   const audit = h.db.prepare("SELECT detail FROM audit_log WHERE action = 'device.hours_adjust' AND target_id = ?").all(String(d.id));
   assert.equal(audit.length, 1);
@@ -58,7 +58,7 @@ test('总后台：按月按商家统计充值、应结金额（充值 × 28）�
   const { h, hb, demo, device, call } = await setup(t);
   const a = device(hb.id, 'SUQIAN1'), b = device(hb.id, 'SUQIAN2'), demoDevice = device(demo.id, 'ZSBPFF2P');
   h.db.prepare('UPDATE device SET is_demo = 1 WHERE id = ?').run(demoDevice.id);
-  await call('POST', `/api/admin/hourly/devices/${a.id}/adjust`, { bucket: 'paid', hours: 3, note: '补' });
+  await call('POST', `/api/admin/hourly/devices/${a.id}/adjust`, { kind: 'correction', bucket: 'paid', hours: 3, note: '补' });
   // 充值入账（收款接通后由支付回调调用同一个函数）
   addHours(h.db, { deviceId: b.id, bucket: 'paid', hours: 4, type: 'RECHARGE', orderNo: 'H-1', now: h.now() });
   ensureWindow(h.db, { deviceId: a.id, now: h.now(), rtSessionId: 's1' });
