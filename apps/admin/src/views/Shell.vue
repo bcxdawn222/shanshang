@@ -4,7 +4,7 @@
     <a href="#main" class="skip-link" @click.prevent="focusMain">{{ at('跳到主内容', 'Skip to main content') }}</a>
     <el-aside :width="isAdmin ? '200px' : '240px'" class="aside">
       <Brand class="aside-brand" />
-      <div class="role">
+      <div class="role" :class="{ 'no-logo': !brandHasLogo }">
         {{ isAdmin ? at('总后台', 'Admin Console') : at('商家后台', 'Merchant Portal') }}{{ isBuyout ? at(' · 买断款', ' · Buyout') : '' }}
       </div>
       <!-- 相关栏目合并成分组，点开再选二级功能；当前页所在分组默认展开 -->
@@ -70,7 +70,7 @@
             />
             <!-- 竖线把主题开关和账号 / 退出分开，避免误点 -->
             <span v-if="!isAdmin && !isOverseas" class="user-sep" aria-hidden="true"></span>
-            <span class="user-name" :title="accountName"><template v-if="!isAdmin">{{ at('欢迎！', 'Hi, ') }}</template>{{ accountName }}</span>
+            <span class="user-name" :title="accountName">{{ isAdmin ? accountName : at(`欢迎！尊敬的${accountName}！`, `Welcome, ${accountName}!`) }}</span>
             <el-button v-if="!isOverseas" link type="primary" class="switch-role" :icon="SwitchIcon" :title="at('切换身份', 'Switch Role')" @click="switchRole">{{ at('切换身份', 'Switch Role') }}</el-button>
             <el-button v-if="isOverseas" link type="primary" @click="router.push(isAdmin ? '/admin/password' : '/merchant/password')">{{ at('修改密码', 'Password') }}</el-button>
             <el-button link type="primary" class="logout" @click="onLogout">{{ at('退出', 'Sign Out') }}</el-button>
@@ -89,7 +89,7 @@
     <el-drawer v-if="isMobile" v-model="drawerOpen" append-to-body direction="ltr" size="240px" :title="at('菜单', 'Menu')" class="nav-drawer">
       <div id="mobile-nav">
         <Brand class="aside-brand" />
-        <div class="role">{{ isAdmin ? at('总后台', 'Admin Console') : at('商家后台', 'Merchant Portal') }}{{ isBuyout ? at(' · 买断款', ' · Buyout') : '' }}</div>
+        <div class="role" :class="{ 'no-logo': !brandHasLogo }">{{ isAdmin ? at('总后台', 'Admin Console') : at('商家后台', 'Merchant Portal') }}{{ isBuyout ? at(' · 买断款', ' · Buyout') : '' }}</div>
         <el-menu :default-active="activeMenu" :default-openeds="openeds" router class="menu">
           <template v-for="m in menus" :key="m.path || m.title">
             <el-sub-menu v-if="m.children" :index="m.title">
@@ -153,6 +153,8 @@ const accountName = computed(() => {
   const name = store.account?.nickname || store.account?.username;
   return overseasCopy.value && isAdmin.value && name === '超级管理员' ? at('超级管理员', 'Administrator') : name;
 });
+// 国内商家没上传标志时，侧栏「商家后台」那行不再按标志宽度缩进
+const brandHasLogo = computed(() => isAdmin.value || isOverseas.value || Boolean(store.account?.merchant?.logoUrl));
 useLowPointsJump(() => store.account?.role === 'merchant', () => store.edition.uiMode);
 // 总后台：算力账户余额低于阈值时弹窗；海外版菜单里没有积分管理页，只提示不跳转
 useComputeBalanceAlert(() => store.account?.role === 'admin', () => !isOverseas.value);
@@ -236,6 +238,7 @@ const menus = computed(() => {
     return [
       ...domesticMenus.value.filter((m) => m.path && m.path !== '/merchant/settings' && allow.includes(m.path)),
       { path: '/merchant/services', title: '增值服务', icon: Present },
+      { path: '/merchant/profile', title: '店铺资料', icon: Shop },
       { path: '/merchant/password', title: '修改密码', icon: Lock },
     ];
   }
@@ -250,7 +253,8 @@ const menus = computed(() => {
     .concat([{ path: '/admin/overseas-settings', title: '海外与加速配置', icon: Setting }]);
 });
 const settingsChild = computed(() => /^\/merchant\/(profile|points|password|contact|feedback|tip)$/.test(route.path));
-const activeMenu = computed(() => !isAdmin.value && !isOverseas.value && settingsChild.value ? '/merchant/settings' : route.path);
+// 「设置」只在完整菜单里有；功能收起时店铺资料、修改密码是一级菜单，直接高亮自己
+const activeMenu = computed(() => !isAdmin.value && !isOverseas.value && !merchantPages.value && settingsChild.value ? '/merchant/settings' : route.path);
 
 // 当前页所在的分组默认展开
 const openeds = computed(() =>
@@ -341,6 +345,9 @@ async function switchRole() {
 .role {
   margin: 0 8px 8px;
   padding: 0 6px 12px 48px;
+}
+.role.no-logo {
+  padding-left: 8px;
   font-size: 12px;
   color: var(--el-text-color-secondary);
   border-bottom: 1px solid var(--glass-hairline);

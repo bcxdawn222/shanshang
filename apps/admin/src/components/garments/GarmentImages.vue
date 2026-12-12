@@ -4,6 +4,7 @@ import { Picture } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import { apiUpload, mediaUrl } from '../../api.js';
 import type { Garment } from '../../merchandisingApi.ts';
+import { at, errText } from '../../i18n';
 
 const item = defineModel<Garment | null>({ required: true });
 const emit = defineEmits<{ changed: [] }>();
@@ -33,7 +34,7 @@ function choose(event: Event, kind: 'display' | 'reference') {
   event.target.value = '';
   if (!file) return;
   if (!/\.(jpe?g|png|webp)$/i.test(file.name) || !file.size || file.size > 10 * 1024 * 1024) {
-    ElMessage.warning('请选择 10MB 以内的 JPG / PNG / WebP 图片');
+    ElMessage.warning(at('请选择 10MB 以内的 JPG / PNG / WebP 图片', 'Choose a JPG / PNG / WebP image up to 10 MB'));
     return;
   }
   if (previews.value[kind]) URL.revokeObjectURL(previews.value[kind]);
@@ -59,13 +60,13 @@ async function save() {
       else reference.value = undefined;
     }
     if (disposed) return;
-    ElMessage.success('图片已补全');
+    ElMessage.success(at('图片已补全', 'Images updated'));
     emit('changed');
     item.value = null;
   } catch (error) {
     if (disposed) return;
     if (uploadedAny) emit('changed');
-    ElMessage.error(error instanceof Error ? error.message : '图片更新失败');
+    ElMessage.error(errText(error, '图片更新失败', 'Failed to update images'));
   } finally {
     busy.value = false;
     if (controller === myController) controller = null;
@@ -73,27 +74,27 @@ async function save() {
 }
 </script>
 <template>
-  <el-dialog v-model="open" title="补全展示图＋试穿图" width="640px" append-to-body class="garment-images"
+  <el-dialog v-model="open" :title="at('补全展示图＋试穿图', 'Complete Display + Try-on Images')" width="640px" append-to-body class="garment-images"
     :show-close="!busy" :close-on-click-modal="!busy" :close-on-press-escape="!busy" @closed="clear">
     <div v-if="item" class="image-pair">
       <section>
-        <h3>模特展示图</h3>
-        <img :src="previews.display || mediaUrl(item.imagePath)" alt="展示图预览" />
+        <h3>{{ at('模特展示图', 'Model Display Image') }}</h3>
+        <img :src="previews.display || mediaUrl(item.imagePath)" :alt="at('展示图预览', 'Display image preview')" />
         <input ref="displayInput" type="file" hidden accept="image/jpeg,image/png,image/webp"
-          aria-label="补全展示图" @change="choose($event, 'display')" />
-        <el-button :icon="Picture" :disabled="busy" @click="displayInput?.click()">选择展示图</el-button>
+          :aria-label="at('补全展示图', 'Replace display image')" @change="choose($event, 'display')" />
+        <el-button :icon="Picture" :disabled="busy" @click="displayInput?.click()">{{ at('选择展示图', 'Choose Display Image') }}</el-button>
       </section>
       <section>
-        <h3>纯衣物试穿图</h3>
-        <img :src="previews.reference || mediaUrl(item.tryonReferencePath || item.imagePath)" alt="试穿图预览" />
+        <h3>{{ at('纯衣物试穿图', 'Garment-only Try-on Image') }}</h3>
+        <img :src="previews.reference || mediaUrl(item.tryonReferencePath || item.imagePath)" :alt="at('试穿图预览', 'Try-on image preview')" />
         <input ref="referenceInput" type="file" hidden accept="image/jpeg,image/png,image/webp"
-          aria-label="补全试穿图" @change="choose($event, 'reference')" />
-        <el-button :icon="Picture" :disabled="busy" @click="referenceInput?.click()">选择试穿图</el-button>
+          :aria-label="at('补全试穿图', 'Replace try-on image')" @change="choose($event, 'reference')" />
+        <el-button :icon="Picture" :disabled="busy" @click="referenceInput?.click()">{{ at('选择试穿图', 'Choose Try-on Image') }}</el-button>
       </section>
     </div>
     <template #footer>
-      <el-button :disabled="busy" @click="open = false">取消</el-button>
-      <el-button type="primary" :loading="busy" :disabled="!display && !reference" @click="save">保存图片</el-button>
+      <el-button :disabled="busy" @click="open = false">{{ at('取消', 'Cancel') }}</el-button>
+      <el-button type="primary" :loading="busy" :disabled="!display && !reference" @click="save">{{ at('保存图片', 'Save Images') }}</el-button>
     </template>
   </el-dialog>
 </template>

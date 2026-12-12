@@ -62,7 +62,7 @@ const routes = [
       // 也是手机扫码入口：/s/<token> 页底部“商家核销”链到 #/merchant/redeem?token=<token>
       { path: 'redeem', component: () => import('./views/merchant/Redeem.vue'), meta: { title: '促销核销' } },
       { path: 'settings', component: () => import('./views/merchant/MerchantSettings.vue'), meta: { title: '设置' } },
-      { path: 'profile', component: () => import('./views/merchant/MerchantProfile.vue'), meta: { title: '资料设置' } },
+      { path: 'profile', component: () => import('./views/merchant/MerchantProfile.vue'), meta: { title: '店铺资料' } },
       // Phase 7：数据统计、联系我们、留言反馈、打赏作者
       { path: 'stats', component: () => import('./views/merchant/Stats.vue'), meta: { title: '数据统计' } },
       { path: 'devices', component: () => import('./views/merchant/Devices.vue'), meta: { title: '我的设备' } },
@@ -111,8 +111,13 @@ router.beforeEach(async (to) => {
 const GUEST_TITLE = { '/admin/login': '总后台登录', '/merchant/login': '商家登录', '/merchant/register': '商家注册' };
 function updateTitle(to) {
   const page = trNavTitle(to.meta.title || GUEST_TITLE[to.path]);
+  // 国内商家这一侧不出现平台名：登录后用商家的显示名称，没登录用「AI试衣镜」
+  const merchantSide = store.edition.uiMode !== 'overseas' && to.path.startsWith('/merchant');
+  const a = store.account?.role === 'merchant' ? store.account : null;
   const name = store.edition.uiMode === 'overseas' && store.settings.platformName === '闪裳Live' ? at('闪裳Live', 'Shanshang Live') : store.settings.platformName;
-  const site = `${name} ${at('后台', 'Portal')}`;
+  const site = merchantSide
+    ? (a && (a.nickname || a.merchant?.brandName)) || at('AI试衣镜', 'AI Fitting Mirror')
+    : `${name} ${at('后台', 'Portal')}`;
   document.title = page ? `${page} - ${site}` : site;
 }
 router.afterEach(updateTitle);
@@ -121,7 +126,9 @@ router.afterEach((to) => {
   const role = to.matched.find((r) => r.meta.role)?.meta.role;
   if (role && store.account?.role === role) saveRemembered(`lastPage.${role}`, to.fullPath);
 });
-watch(adminLocale, () => updateTitle(router.currentRoute.value));
+// 语言、平台名、商家显示名称变了都刷新标题
+watch([adminLocale, () => store.settings.platformName, () => store.account?.nickname, () => store.edition.uiMode],
+  () => updateTitle(router.currentRoute.value));
 
 // 发版后旧页面的懒加载 chunk 已被删除：整页刷新一次拿新版本（用 sessionStorage 防止死循环）
 const RELOAD_KEY = 'sl_chunk_reload';

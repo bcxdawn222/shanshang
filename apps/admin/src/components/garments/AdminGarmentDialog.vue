@@ -3,7 +3,7 @@
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { computed, reactive, ref, watch } from 'vue';
 import { api } from '../../api.js';
-import { confirmImageQuality, PHOTO_TIPS } from './imageQuality.ts';
+import { confirmImageQuality, photoTips } from './imageQuality.ts';
 
 const props = defineProps({
   modelValue: { type: Boolean, default: false },
@@ -175,7 +175,7 @@ async function submit() {
       <template v-if="!editing">
         <el-form-item label="展示图" required>
           <input ref="imageInput" type="file" :accept="ACCEPT" aria-label="展示图" @change="pick(image)($event)" />
-          <div class="tip">拍图要求：{{ PHOTO_TIPS }}</div>
+          <div class="tip">拍图要求：{{ photoTips() }}</div>
         </el-form-item>
         <el-form-item label="试穿识别图">
           <input ref="referenceInput" type="file" :accept="ACCEPT" aria-label="试穿识别图" @change="pick(reference)($event)" />

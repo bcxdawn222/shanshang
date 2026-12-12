@@ -1,21 +1,21 @@
 <template>
   <div class="services">
-    <p class="intro">以下是平台提供的增值服务。已开通的可以直接使用；想开通哪一项，请联系平台工作人员。</p>
+    <p class="intro">{{ at('以下是平台提供的增值服务。已开通的可以直接使用；想开通哪一项，请联系平台工作人员。', 'These are the value-added services we offer. Enabled services are ready to use; contact us to enable any of the others.') }}</p>
     <div class="grid">
       <el-card v-for="item in items" :key="item.key" shadow="never" class="card" :class="{ on: item.owned }">
         <div class="head">
-          <h3>{{ item.label }}</h3>
-          <el-tag v-if="item.owned" type="success" disable-transitions>已开通</el-tag>
-          <el-tag v-else-if="item.expired" type="warning" disable-transitions>已到期</el-tag>
-          <el-tag v-else type="info" disable-transitions>未开通</el-tag>
+          <h3>{{ text(item).label }}</h3>
+          <el-tag v-if="item.owned" type="success" disable-transitions>{{ at('已开通', 'Enabled') }}</el-tag>
+          <el-tag v-else-if="item.expired" type="warning" disable-transitions>{{ at('已到期', 'Expired') }}</el-tag>
+          <el-tag v-else type="info" disable-transitions>{{ at('未开通', 'Not enabled') }}</el-tag>
         </div>
-        <p class="desc">{{ item.desc }}</p>
+        <p class="desc">{{ text(item).desc }}</p>
         <div class="foot">
-          <span class="price">{{ item.price || '按需开通' }}</span>
-          <span v-if="item.owned" class="muted">{{ item.expiresAt ? `有效期至 ${fmtDate(item.expiresAt)}` : '长期有效' }}</span>
-          <span v-else class="muted">联系我们开通</span>
+          <span class="price">{{ price(item) }}</span>
+          <span v-if="item.owned" class="muted">{{ item.expiresAt ? at(`有效期至 ${fmtDate(item.expiresAt)}`, `Valid until ${fmtDate(item.expiresAt)}`) : at('长期有效', 'No expiry') }}</span>
+          <span v-else class="muted">{{ at('联系我们开通', 'Contact us to enable') }}</span>
         </div>
-        <el-button v-if="item.owned && item.page" type="primary" plain size="small" class="go" @click="router.push(item.page)">去使用</el-button>
+        <el-button v-if="item.owned && item.page" type="primary" plain size="small" class="go" @click="router.push(item.page)">{{ at('去使用', 'Open') }}</el-button>
       </el-card>
     </div>
   </div>
@@ -23,14 +23,31 @@
 
 <script setup lang="ts">
 // 商家后台「增值服务」：列出全部增值服务、价格和开通状态；开通由平台在总后台操作
+// 名称、介绍、价格是服务端给的中文（server/src/lib/merchantFeatures.ts），英文按服务编号对照
 import { computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { store } from '../../store.js';
-import type { FeatureStates } from '../../api/features';
+import { at, isAdminEn } from '../../i18n';
+import type { FeatureItem, FeatureStates } from '../../api/features';
+
+const EN: Record<string, { label: string; desc: string }> = {
+  train_boost: { label: 'Faster Training Pack', desc: 'Without a subscription, training takes 30+ minutes after upload and waits in a queue. With a subscription, training is moved up automatically based on the queue.' },
+  data_hosting: { label: 'Managed Catalog Service', desc: 'We upload your garments and complete training for you' },
+  stats_board: { label: 'Business Analytics', desc: 'Per-location data: impressions, try-ons, photos, redemptions and garment rankings' },
+  size_charts: { label: 'Brand Size Charts', desc: 'Body scanning recommends sizes to shoppers from your size charts' },
+  devices: { label: 'Device Management', desc: 'Remote restart, scheduled shutdown, daily sleep and idle videos' },
+  redeem: { label: 'Promotions & Redemption', desc: 'Redeem coupons and shopper snapshots' },
+  home: { label: 'Account Overview', desc: 'Account, slot and device summary' },
+};
 
 const router = useRouter();
 const items = computed(() => (store.features as FeatureStates | null)?.items ?? []);
 const fmtDate = (ms: number) => new Date(ms + 8 * 3600_000).toISOString().slice(0, 10);
+const text = (item: FeatureItem) => (isAdminEn.value && EN[item.key]) || { label: item.label, desc: item.desc };
+const price = (item: FeatureItem) => {
+  if (!item.price) return at('按需开通', 'On request');
+  return isAdminEn.value ? item.price.replace(/^([\d.*]+)\s*元\s*\/\s*年$/, '¥$1 / year') : item.price;
+};
 </script>
 
 <style scoped>

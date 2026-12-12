@@ -2,7 +2,7 @@ import { api } from './api.js';
 
 export interface MerchantProfile {
   id: number; role: string; username: string; nickname: string; status: string; createdAt: number;
-  merchant: { brandName: string; contact: string; shopLocation: string; slotQuota: number; reviewNote: string };
+  merchant: { brandName: string; contact: string; shopLocation: string; slotQuota: number; reviewNote: string; logoUrl: string };
 }
 /** sponsored：试穿积分由平台统一结算，balance 为 null */
 export interface MerchantPoints { sponsored: boolean; balance: number | null; usageMs: number; hideThreshold: number; hidden: boolean }
@@ -57,13 +57,23 @@ function profile(value: unknown): MerchantProfile {
     nickname: text(account.nickname), status: text(account.status), createdAt: number(account.createdAt),
     merchant: { brandName: text(merchant.brandName), contact: text(merchant.contact),
       shopLocation: text(merchant.shopLocation), slotQuota: number(merchant.slotQuota),
-      reviewNote: merchant.reviewNote === null ? '' : text(merchant.reviewNote) } };
+      reviewNote: merchant.reviewNote === null ? '' : text(merchant.reviewNote),
+      logoUrl: typeof merchant.logoUrl === 'string' ? merchant.logoUrl : '' } };
 }
 export async function getMerchantProfile(): Promise<MerchantProfile> {
   return profile(await api('merchant/profile'));
 }
 export async function saveMerchantProfile(body: { nickname: string; shopLocation: string }): Promise<MerchantProfile> {
   return profile(await api('merchant/profile', { method: 'PUT', body }));
+}
+/** 店铺标志：表单字段名 image；服务端按文件头校验，换新的删旧的 */
+export async function uploadMerchantLogo(file: File): Promise<MerchantProfile> {
+  const body = new FormData();
+  body.append('image', file);
+  return profile(await api('merchant/logo', { method: 'POST', body }));
+}
+export async function removeMerchantLogo(): Promise<MerchantProfile> {
+  return profile(await api('merchant/logo', { method: 'DELETE' }));
 }
 export async function getMerchantPoints(): Promise<MerchantPoints> {
   const row = object(await api('merchant/points'));

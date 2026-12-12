@@ -4,6 +4,7 @@ import { FolderOpened } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import { apiUpload } from '../../api.js';
 import { matchReferenceFiles } from './pairFiles.ts';
+import { at, errText } from '../../i18n';
 
 const props = defineProps<{ items: { id: number; title: string }[]; disabled: boolean }>();
 const emit = defineEmits<{ changed: []; busy: [value: boolean] }>();
@@ -53,7 +54,7 @@ async function upload(retry = false) {
         changed = true;
       } catch (error) {
         item.status = 'failed';
-        item.message = stopping.value || disposed ? '已停止' : (error instanceof Error ? error.message : '上传失败');
+        item.message = stopping.value || disposed ? at('已停止', 'Stopped') : errText(error, '上传失败', 'Upload failed');
         if (stopping.value || disposed) break;
       } finally {
         if (activeController === controller) activeController = null;
@@ -69,7 +70,7 @@ async function upload(retry = false) {
   }
 }
 function close(done: () => void) {
-  if (busy.value) { ElMessage.warning('请先停止当前批次上传'); return; }
+  if (busy.value) { ElMessage.warning(at('请先停止当前批次上传', 'Stop the current batch first')); return; }
   done();
 }
 function reset() {
@@ -94,26 +95,26 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <el-button :icon="FolderOpened" :disabled="disabled" @click="open = true">识别图文件夹上传</el-button>
-  <el-dialog v-model="open" title="批量上传识别图" width="640px" append-to-body
+  <el-button :icon="FolderOpened" :disabled="disabled" @click="open = true">{{ at('识别图文件夹上传', 'Upload Reference Folder') }}</el-button>
+  <el-dialog v-model="open" :title="at('批量上传识别图', 'Batch Upload Reference Images')" width="640px" append-to-body
     class="reference-folder-dialog" :before-close="close" :show-close="!busy"
     :close-on-click-modal="false" :close-on-press-escape="!busy" @closed="onClosed">
-    <input ref="input" hidden type="file" webkitdirectory multiple aria-label="识别图文件夹" @change="select" />
-    <el-button :icon="FolderOpened" :disabled="locked" @click="input?.click()">选择识别图文件夹</el-button>
-    <p>文件名须与当前分类的款式名一致；仅更新识别图，不改变设备展示图。</p>
-    <p v-if="queue.length" role="status">已匹配 {{ queue.length }} 款；成功 {{ succeeded }} 张，失败 {{ failed }} 张</p>
+    <input ref="input" hidden type="file" webkitdirectory multiple :aria-label="at('识别图文件夹', 'Reference image folder')" @change="select" />
+    <el-button :icon="FolderOpened" :disabled="locked" @click="input?.click()">{{ at('选择识别图文件夹', 'Choose Reference Folder') }}</el-button>
+    <p>{{ at('文件名须与当前分类的款式名一致；仅更新识别图，不改变设备展示图。', 'File names must match item names in this category. Only reference images are updated; display images on devices stay the same.') }}</p>
+    <p v-if="queue.length" role="status">{{ at(`已匹配 ${queue.length} 款；成功 ${succeeded} 张，失败 ${failed} 张`, `${queue.length} matched · ${succeeded} done · ${failed} failed`) }}</p>
     <ul v-if="issues.length" class="issues" role="alert"><li v-for="issue in issues" :key="issue">{{ issue }}</li></ul>
     <el-table v-if="queue.length" :data="queue" max-height="280">
-      <el-table-column prop="title" label="款式" min-width="100" />
-      <el-table-column label="识别图" min-width="150"><template #default="{ row }">{{ row.file.name }}</template></el-table-column>
-      <el-table-column label="结果" min-width="100"><template #default="{ row }">{{ row.message || (row.status === 'success' ? '已更新' : row.status === 'failed' ? '失败' : '待上传') }}</template></el-table-column>
+      <el-table-column prop="title" :label="at('款式', 'Item')" min-width="100" />
+      <el-table-column :label="at('识别图', 'Reference Image')" min-width="150"><template #default="{ row }">{{ row.file.name }}</template></el-table-column>
+      <el-table-column :label="at('结果', 'Result')" min-width="100"><template #default="{ row }">{{ row.message || (row.status === 'success' ? at('已更新', 'Updated') : row.status === 'failed' ? at('失败', 'Failed') : at('待上传', 'Pending')) }}</template></el-table-column>
     </el-table>
     <template #footer>
-      <el-button v-if="busy" type="warning" plain @click="stop">停止上传</el-button>
-      <el-button :disabled="busy" @click="open = false">{{ started ? '完成' : '取消' }}</el-button>
-      <el-button v-if="failed && !busy" @click="upload(true)">重试失败项</el-button>
+      <el-button v-if="busy" type="warning" plain @click="stop">{{ at('停止上传', 'Stop') }}</el-button>
+      <el-button :disabled="busy" @click="open = false">{{ started ? at('完成', 'Done') : at('取消', 'Cancel') }}</el-button>
+      <el-button v-if="failed && !busy" @click="upload(true)">{{ at('重试失败项', 'Retry Failed') }}</el-button>
       <el-button v-if="pending > 0" type="primary" :loading="busy" :disabled="!pending" @click="upload()">
-        上传 {{ pending }} 张识别图
+        {{ at(`上传 ${pending} 张识别图`, `Upload ${pending} Reference Image(s)`) }}
       </el-button>
     </template>
   </el-dialog>

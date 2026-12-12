@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { FolderOpened, Picture, Refresh, UploadFilled } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import LoadError from '../../components/LoadError.vue';
+import { at, errText, trCollection } from '../../i18n';
 import GarmentUpload from '../../components/garments/GarmentUpload.vue';
 import GarmentGallery from '../../components/garments/GarmentGallery.vue';
 import GarmentSchedule from '../../components/garments/GarmentSchedule.vue';
@@ -12,7 +13,7 @@ import { COLLECTIONS, getCatalog, getDictionaries, type Collection, type Garment
 
 const route = useRoute();
 const collection = ref<Collection>('male');
-const label = computed(() => COLLECTIONS.find(item => item.key === collection.value)!.label);
+const label = computed(() => trCollection(collection.value));
 const items = ref<Garment[]>([]);
 const slots = ref({ used: 0, quota: 0 });
 const dicts = ref<Dictionaries>({ genders: {}, setTypes: {}, category: [], color: [], scene: [] });
@@ -38,7 +39,7 @@ async function ensureDictionaries() {
     const loaded = await getDictionaries();
     if (!unmounted) dicts.value = loaded;
   } catch (err) {
-    if (!unmounted) ElMessage.error(err instanceof Error ? err.message : '字典加载失败');
+    if (!unmounted) ElMessage.error(errText(err, '字典加载失败', 'Failed to load dictionaries'));
   }
 }
 async function load() {
@@ -50,13 +51,13 @@ async function load() {
     items.value = result.items;
     slots.value = result.slots;
     error.value = '';
-  } catch (err) { if (!unmounted && seq === loadSeq) error.value = err instanceof Error ? err.message : '加载失败'; }
+  } catch (err) { if (!unmounted && seq === loadSeq) error.value = errText(err, '加载失败', 'Failed to load'); }
   finally { if (!unmounted && seq === loadSeq) loading.value = false; }
 }
-function openUpload(where: 'display' | 'warehouse', at?: number, selected: File[] = []) {
+function openUpload(where: 'display' | 'warehouse', when?: number, selected: File[] = []) {
   dropSeq += 1;
   placement.value = where;
-  publishAt.value = at;
+  publishAt.value = when;
   files.value = selected;
   upload.value = true;
 }
@@ -75,7 +76,7 @@ async function drop(event: DragEvent, where: 'display' | 'warehouse') {
     if (unmounted || seq !== dropSeq || upload.value || gallery.value || collection.value !== targetCollection) return;
     openUpload(where, undefined, selected);
   }
-  catch (err) { if (!unmounted && seq === dropSeq) ElMessage.error(err instanceof Error ? err.message : '文件读取失败'); }
+  catch (err) { if (!unmounted && seq === dropSeq) ElMessage.error(errText(err, '文件读取失败', 'Failed to read files')); }
 }
 onMounted(async () => {
   await load();
@@ -101,17 +102,17 @@ onBeforeUnmount(() => { unmounted = true; });
 
 <template>
   <div class="catalog-workspace">
-    <nav class="catalog-nav" aria-label="服饰分类">
+    <nav class="catalog-nav" :aria-label="at('服饰分类', 'Garment categories')">
       <button v-for="item in COLLECTIONS" :key="item.key" type="button"
         :class="{ active: collection === item.key }" :aria-pressed="collection === item.key"
         @click="collection = item.key">
-        <span>{{ item.label }}</span><span class="nav-count">{{ items.filter(g => g.collectionKey === item.key).length }}</span>
+        <span>{{ trCollection(item.key) }}</span><span class="nav-count">{{ items.filter(g => g.collectionKey === item.key).length }}</span>
       </button>
     </nav>
     <div class="catalog-content" v-loading="loading">
       <div class="catalog-head">
         <h2>{{ label }}</h2>
-        <el-button :icon="Refresh" :loading="loading" @click="load">刷新</el-button>
+        <el-button :icon="Refresh" :loading="loading" @click="load">{{ at('刷新', 'Refresh') }}</el-button>
       </div>
       <LoadError v-if="error" :message="error" :loading="loading" @retry="load" />
       <template v-else>
@@ -119,31 +120,31 @@ onBeforeUnmount(() => { unmounted = true; });
           <button class="catalog-drop" type="button" @click="openUpload('display')"
             @dragover.prevent @drop.prevent="drop($event, 'display')">
             <el-icon :size="30"><UploadFilled /></el-icon>
-            <span class="drop-title">图片上传</span>
-            <span class="drop-hint">{{ label }} · 拖入图片或文件夹</span>
-            <span class="drop-count">{{ displayItems.length }} 张</span>
+            <span class="drop-title">{{ at('图片上传', 'Upload Images') }}</span>
+            <span class="drop-hint">{{ label }} · {{ at('拖入图片或文件夹', 'Drop images or folders') }}</span>
+            <span class="drop-count">{{ displayItems.length }} {{ at('张', 'images') }}</span>
           </button>
-          <el-button class="catalog-view" :icon="Picture" @click="view('display')">图片查看</el-button>
+          <el-button class="catalog-view" :icon="Picture" @click="view('display')">{{ at('图片查看', 'View Images') }}</el-button>
         </section>
         <section class="catalog-row">
           <button class="catalog-drop warehouse-drop" type="button" @click="openUpload('warehouse')"
             @dragover.prevent @drop.prevent="drop($event, 'warehouse')">
             <el-icon :size="30"><FolderOpened /></el-icon>
-            <span class="drop-title">服饰仓库</span>
-            <span class="drop-hint">{{ label }} · 拖入图片或文件夹 · 数量不限</span>
-            <span class="drop-count">{{ warehouseItems.length }} 张</span>
+            <span class="drop-title">{{ at('服饰仓库', 'Garment Warehouse') }}</span>
+            <span class="drop-hint">{{ label }} · {{ at('拖入图片或文件夹 · 数量不限', 'Drop images or folders · no limit') }}</span>
+            <span class="drop-count">{{ warehouseItems.length }} {{ at('张', 'images') }}</span>
           </button>
-          <el-button class="catalog-view" :icon="FolderOpened" @click="view('warehouse')">查看仓库</el-button>
+          <el-button class="catalog-view" :icon="FolderOpened" @click="view('warehouse')">{{ at('查看仓库', 'View Warehouse') }}</el-button>
         </section>
-        <p class="catalog-quota">账号展示格位 {{ slots.used }} / {{ slots.quota === 0 ? '不限' : slots.quota }}<span>仓库不占展示格位</span></p>
+        <p class="catalog-quota">{{ at('账号展示格位', 'Display slots') }} {{ slots.used }} / {{ slots.quota === 0 ? at('不限', 'Unlimited') : slots.quota }}<span>{{ at('仓库不占展示格位', 'Warehouse items do not use display slots') }}</span></p>
         <GarmentSchedule :items="categoryItems" :collection-label="label" @changed="load"
-          @files="(at: number) => openUpload('warehouse', at)" />
+          @files="(when: number) => openUpload('warehouse', when)" />
       </template>
     </div>
     <GarmentUpload v-model="upload" :dicts="dicts" :available-slots="available" :collection-key="collection"
       :placement="placement" :publish-at="publishAt" :initial-files="files" @uploaded="load" />
     <GarmentGallery v-model="gallery" :items="placement === 'display' ? displayItems : warehouseItems"
-      :title="`${label} · ${placement === 'display' ? '图片查看' : '服饰仓库'}`" :placement="placement" :initial-status="galleryStatus" @changed="load" />
+      :title="`${label} · ${placement === 'display' ? at('图片查看', 'View Images') : at('服饰仓库', 'Garment Warehouse')}`" :placement="placement" :initial-status="galleryStatus" @changed="load" />
   </div>
 </template>
 

@@ -37,8 +37,8 @@ export async function loadMe() {
 
 export async function loadPublicSettings() {
   try {
+    // 标签页标题由 router.js 按当前页面刷新（商家后台不显示平台名）
     Object.assign(store.settings, await api('settings/public'));
-    document.title = `${store.settings.platformName} 后台`;
   } catch {
     // 拿不到就用默认值
   }

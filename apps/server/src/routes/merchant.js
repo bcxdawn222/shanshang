@@ -1,4 +1,8 @@
 import { getAccountView } from '../lib/accounts.js';
+import { writeAudit } from '../lib/audit.js';
+import { HttpError } from '../lib/http.js';
+import { detectImage } from '../lib/images.js';
+import { readImage } from '../lib/routeHelpers.js';
 import { requireAccount } from '../lib/guards.js';
 import { LEDGER_TYPES, getPointsConfig, isSponsored, merchantPoints, pointsSponsoredError, queryLedger, toPoints } from '../lib/points.js';
 import { sendWorkbook, shanghaiDay, spreadsheetXml } from '../lib/stats.js';
@@ -22,7 +26,7 @@ const profileBody = {
 
 // 商家接口：一律以登录态里的账号 id 为准，不接受前端传 merchant_id
 export default async function merchantRoutes(app, { ctx }) {
-  const { db, now } = ctx;
+  const { db, now, storage } = ctx;
   app.addHook('preValidation', requireAccount('merchant'));
 
   // 待审核 / 已驳回也能看，用来显示“审核中”或驳回原因
@@ -47,6 +51,44 @@ export default async function merchantRoutes(app, { ctx }) {
       return { account: getAccountView(db, id) };
     },
   );
+
+  // 商家自己的标志：按文件头校验，存 media/merchant-logo/，换新的删旧的；记操作日志
+  const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+  const logoKeyOf = (id) => db.prepare('SELECT logo_key FROM merchant WHERE account_id = ?').pluck().get(id) ?? null;
+  const setLogo = (request, key) => {
+    const id = request.account.id;
+    const t = now();
+    return db.transaction(() => {
+      const prev = logoKeyOf(id);
+      db.prepare('UPDATE merchant SET logo_key = ? WHERE account_id = ?').run(key, id);
+      writeAudit(db, { actorId: id, action: 'merchant.logo', targetType: 'merchant', targetId: id,
+        detail: { action: key ? 'upload' : 'remove' }, ip: request.ip, now: t });
+      return prev;
+    })();
+  };
+  const approvedOnly = { preValidation: requireAccount('merchant', { approved: true }) };
+  app.post('/merchant/logo', approvedOnly, async (request) => {
+    const file = await readImage(request);
+    if (!file?.length) throw new HttpError(400, 'BAD_REQUEST', '请选择图片');
+    if (file.length > LOGO_MAX_BYTES) throw new HttpError(413, 'FILE_TOO_LARGE', '标志图片不能超过 2MB');
+    const image = detectImage(file);
+    if (!image) throw new HttpError(400, 'UNSUPPORTED_MEDIA', '只支持 JPG、PNG、WebP 图片');
+    const key = await storage.put('merchant-logo', file, image.ext);
+    let prev = null;
+    try {
+      prev = setLogo(request, key);
+    } catch (error) {
+      await storage.remove(key).catch(() => {});
+      throw error;
+    }
+    if (prev && prev !== key) await storage.remove(prev).catch(() => {});
+    return { account: getAccountView(db, request.account.id) };
+  });
+  app.delete('/merchant/logo', approvedOnly, async (request) => {
+    const prev = setLogo(request, null);
+    if (prev) await storage.remove(prev).catch(() => {});
+    return { account: getAccountView(db, request.account.id) };
+  });
 
   // ---------- 积分（PT-01~06）：只看自己的，不返回 xmaxRatio、Xmax 积分 ----------
   const approved = { preValidation: requireAccount('merchant', { approved: true }) };

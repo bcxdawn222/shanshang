@@ -5,7 +5,8 @@ import { ElMessage, type FormInstance } from 'element-plus';
 import { apiUpload } from '../../api.js';
 import { object } from '../../merchantApi.ts';
 import { droppedFiles } from './uploadFiles.ts';
-import { confirmImageQuality, PHOTO_TIPS } from './imageQuality.ts';
+import { confirmImageQuality, photoTips } from './imageQuality.ts';
+import { at, errText, fmtDateTime, trCategoryName, trDict } from '../../i18n';
 import GarmentPairFolders from './GarmentPairFolders.vue';
 import { pairGarmentFiles, type GarmentPair } from './pairFiles.ts';
 
@@ -34,7 +35,9 @@ const stopping = ref(false);
 const displays = ref<File[]>([]);
 const references = ref<File[]>([]);
 const pairIssues = ref<string[]>([]);
-const statusText = { pending: '待上传', uploading: '上传中', success: '已成功', failed: '失败' };
+const statusText = (s: UploadItem['status']) => ({
+  pending: at('待上传', 'Pending'), uploading: at('上传中', 'Uploading'), success: at('已成功', 'Done'), failed: at('失败', 'Failed'),
+})[s];
 const form = reactive({
   title: '', gender: 'female', setType: '', categoryId: null as number | null,
   suitPrice: '', topPrice: '', bottomPrice: '', discountText: '', shopLocation: '',
@@ -45,12 +48,12 @@ const optionalPrice = (_rule: unknown, value: string, callback: (err?: Error) =>
   if (!raw) return callback();
   const num = Number(raw);
   if (!Number.isFinite(num) || num < 0 || num > 999999.99 || !/^\d+(\.\d{1,2})?$/.test(raw)) {
-    return callback(new Error('请输入 0 ~ 999999.99 的有效金额（最多两位小数）'));
+    return callback(new Error(at('请输入 0 ~ 999999.99 的有效金额（最多两位小数）', 'Enter an amount from 0 to 999999.99 (up to 2 decimals)')));
   }
   callback();
 };
 const rules = computed(() => ({
-  gender: [required('请选择性别')],
+  gender: [required(at('请选择性别', 'Select a gender'))],
   suitPrice: [{ validator: optionalPrice, trigger: 'blur' }],
   topPrice: [{ validator: optionalPrice, trigger: 'blur' }],
   bottomPrice: [{ validator: optionalPrice, trigger: 'blur' }],
@@ -138,7 +141,7 @@ async function drop(event: DragEvent) {
     displays.value = files;
     rebuildPairs();
   } catch (error) {
-    if (!disposed && seq === dropSeq) ElMessage.error(error instanceof Error ? error.message : '无法读取拖入的文件');
+    if (!disposed && seq === dropSeq) ElMessage.error(errText(error, '无法读取拖入的文件', 'Could not read the dropped files'));
   }
 }
 watch(dialog, value => {
@@ -153,7 +156,7 @@ watch(dialog, value => {
 });
 function close(done: () => void) {
   if (uploading.value) {
-    ElMessage.warning('请先停止上传，当前图片处理完成后即可关闭');
+    ElMessage.warning(at('请先停止上传，当前图片处理完成后即可关闭', 'Stop the upload first; you can close once the current image finishes'));
     return;
   }
   done();
@@ -179,7 +182,7 @@ async function submit() {
     // 图片偏小、横图等先提醒一次，确认后照传；展示图和试穿图都查
     const toCheck = queue.value.filter(item => item.status === 'pending').flatMap(item => [
       { label: item.file.name, file: item.file },
-      ...(item.reference ? [{ label: `${item.reference.name}（试穿图）`, file: item.reference }] : []),
+      ...(item.reference ? [{ label: `${item.reference.name}${at('（试穿图）', ' (try-on image)')}`, file: item.reference }] : []),
     ]);
     if (!(await confirmImageQuality(toCheck))) return;
     dropSeq += 1;
@@ -210,11 +213,11 @@ async function submit() {
         item.status = 'success';
         item.progress = 100;
         if (garment.placement === 'warehouse' && targetPlacement !== 'warehouse')
-          item.message = '展示格位已满，已存入仓库';
+          item.message = at('展示格位已满，已存入仓库', 'Display slots are full; saved to the warehouse');
         changed = true;
       } catch (error) {
         item.status = 'failed';
-        item.message = error instanceof Error ? error.message : '上传失败';
+        item.message = errText(error, '上传失败', 'Upload failed');
         failedThisRun++;
       } finally {
         if (activeController === controller) activeController = null;
@@ -227,10 +230,11 @@ async function submit() {
   }
   if (disposed) return;
   if (failedThisRun) {
-    ElMessage.error(`${failedThisRun} 张上传失败，请检查原因后点击“重试失败项”`);
+    ElMessage.error(at(`${failedThisRun} 张上传失败，请检查原因后点击“重试失败项”`, `${failedThisRun} upload(s) failed. Check the reasons, then click "Retry Failed".`));
   }
   if (singleGarment.value && succeeded.value) {
-    ElMessage.success(targetPublishAt ? '上新文件已保存' : targetPlacement === 'warehouse' ? '已存入仓库' : '上传成功，进入训练周期');
+    ElMessage.success(targetPublishAt ? at('上新文件已保存', 'Release files saved')
+      : targetPlacement === 'warehouse' ? at('已存入仓库', 'Saved to the warehouse') : at('上传成功，进入训练周期', 'Uploaded; training has started'));
     dialog.value = false;
   }
 }
@@ -262,113 +266,114 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <el-dialog v-model="dialog" title="上传服饰" width="680px" class="garment-upload"
+  <el-dialog v-model="dialog" :title="at('上传服饰', 'Upload Garments')" width="680px" class="garment-upload"
     :close-on-click-modal="false" :close-on-press-escape="!uploading" :show-close="!uploading"
     :before-close="close" @closed="onClosed">
-    <el-radio-group v-model="mode" :disabled="locked" aria-label="上传方式" @change="clearSelection">
-      <el-radio-button value="paired">展示图＋试穿图</el-radio-button>
-      <el-radio-button value="pairedFolder">双图文件夹</el-radio-button>
+    <el-radio-group v-model="mode" :disabled="locked" :aria-label="at('上传方式', 'Upload mode')" @change="clearSelection">
+      <el-radio-button value="paired">{{ at('展示图＋试穿图', 'Display + Try-on Image') }}</el-radio-button>
+      <el-radio-button value="pairedFolder">{{ at('双图文件夹', 'Paired Folders') }}</el-radio-button>
     </el-radio-group>
     <div class="file-tools">
       <input ref="fileInput" hidden type="file" accept="image/jpeg,image/png,image/webp"
         multiple
-        aria-label="选择服饰图片" @change="selectFiles" />
-      <span class="muted">JPG / PNG / WebP，每张不超过 10MB。拍图要求：{{ PHOTO_TIPS }}</span>
+        :aria-label="at('选择服饰图片', 'Choose garment images')" @change="selectFiles" />
+      <span class="muted">{{ at('JPG / PNG / WebP，每张不超过 10MB。拍图要求：', 'JPG / PNG / WebP, up to 10 MB each. Photo tips: ') }}{{ photoTips() }}</span>
     </div>
     <div v-if="mode === 'paired'" class="paired-images">
       <input ref="referenceInput" hidden type="file" multiple accept="image/jpeg,image/png,image/webp"
-        aria-label="选择纯衣物试穿图" @change="selectReference" />
+        :aria-label="at('选择纯衣物试穿图', 'Choose garment-only try-on images')" @change="selectReference" />
       <div class="image-field">
-        <img v-if="queue[0]" :src="queue[0].preview" alt="展示图预览" class="preview" />
-        <el-button :icon="Picture" :disabled="locked" @click="fileInput?.click()">模特展示图</el-button>
+        <img v-if="queue[0]" :src="queue[0].preview" :alt="at('展示图预览', 'Display image preview')" class="preview" />
+        <el-button :icon="Picture" :disabled="locked" @click="fileInput?.click()">{{ at('模特展示图', 'Model Display Image') }}</el-button>
       </div>
       <div class="image-field">
-        <img v-if="queue[0]" :src="queue[0].referencePreview || queue[0].preview" alt="试穿图预览" class="preview" />
-        <el-button :icon="Picture" :disabled="locked" @click="referenceInput?.click()">纯衣物试穿图</el-button>
+        <img v-if="queue[0]" :src="queue[0].referencePreview || queue[0].preview" :alt="at('试穿图预览', 'Try-on image preview')" class="preview" />
+        <el-button :icon="Picture" :disabled="locked" @click="referenceInput?.click()">{{ at('纯衣物试穿图', 'Garment-only Try-on Image') }}</el-button>
       </div>
     </div>
     <GarmentPairFolders v-else-if="mode === 'pairedFolder'" :disabled="locked" @paired="setPairs" />
-    <div v-if="mode === 'paired'" class="drop-zone" @dragover.prevent @drop.prevent="drop">拖入图片或文件夹</div>
+    <div v-if="mode === 'paired'" class="drop-zone" @dragover.prevent @drop.prevent="drop">{{ at('拖入图片或文件夹', 'Drop images or folders here') }}</div>
     <p v-for="issue in pairIssues" :key="issue" class="warning" role="alert">{{ issue }}</p>
-    <p v-if="publishAt" class="notice">上新时间：{{ new Date(publishAt).toLocaleString('zh-CN') }}</p>
+    <p v-if="publishAt" class="notice">{{ at('上新时间：', 'Release time: ') }}{{ fmtDateTime(publishAt) }}</p>
     <p v-if="singleGarment && queue[0]?.message" class="file-error" role="alert">{{ queue[0].message }}</p>
     <div v-if="queue.length" class="queue-summary" role="status">
-      已选择 {{ queue.length }} 张 · 成功 {{ succeeded }} · 失败 {{ failed }} · 待上传 {{ pending }}
+      {{ at(`已选择 ${queue.length} 张 · 成功 ${succeeded} · 失败 ${failed} · 待上传 ${pending}`,
+        `${queue.length} selected · ${succeeded} done · ${failed} failed · ${pending} pending`) }}
     </div>
     <p v-if="!singleGarment && availableSlots !== null && pending > availableSlots" class="warning">
-      展示区剩余 {{ availableSlots }} 个格位，超出部分将存入仓库。
+      {{ at(`展示区剩余 ${availableSlots} 个格位，超出部分将存入仓库。`, `${availableSlots} display slot(s) left; the rest will go to the warehouse.`) }}
     </p>
     <el-table v-if="!singleGarment && queue.length" :data="queue" max-height="240" class="upload-queue">
-      <el-table-column label="图片" min-width="160">
+      <el-table-column :label="at('图片', 'Image')" min-width="160">
         <template #default="{ row }">
-          <img :src="row.preview" alt="服饰预览" class="queue-preview" loading="lazy" />
-          <img v-if="row.referencePreview" :src="row.referencePreview" alt="配对试穿图" class="queue-preview" loading="lazy" />
+          <img :src="row.preview" :alt="at('服饰预览', 'Garment preview')" class="queue-preview" loading="lazy" />
+          <img v-if="row.referencePreview" :src="row.referencePreview" :alt="at('配对试穿图', 'Paired try-on image')" class="queue-preview" loading="lazy" />
           <span class="queue-name">{{ row.file.name }}</span>
           <span v-if="row.message" :class="row.status === 'failed' ? 'file-error' : 'muted'">{{ row.message }}</span>
         </template>
       </el-table-column>
-      <el-table-column label="进度" width="110">
+      <el-table-column :label="at('进度', 'Progress')" width="110">
         <template #default="{ row }">
           <el-progress v-if="row.status === 'uploading'" :percentage="row.progress" :stroke-width="6" />
-          <span v-else :class="{ 'file-error': row.status === 'failed' }">{{ statusText[row.status as UploadItem['status']] }}</span>
+          <span v-else :class="{ 'file-error': row.status === 'failed' }">{{ statusText(row.status as UploadItem['status']) }}</span>
         </template>
       </el-table-column>
       <el-table-column width="48">
         <template #default="{ $index }">
-          <el-button v-if="!locked && mode !== 'pairedFolder'" link :icon="Delete" aria-label="移除此图片" title="移除此图片"
+          <el-button v-if="!locked && mode !== 'pairedFolder'" link :icon="Delete" :aria-label="at('移除此图片', 'Remove this image')" :title="at('移除此图片', 'Remove this image')"
             @click="removeImage($index)" />
         </template>
       </el-table-column>
     </el-table>
-    <h3 v-if="!singleGarment" class="fields-title">整批服饰属性</h3>
+    <h3 v-if="!singleGarment" class="fields-title">{{ at('整批服饰属性', 'Batch Attributes') }}</h3>
     <el-form ref="formRef" :model="form" :rules="rules" :validate-on-rule-change="false"
-      :disabled="locked" label-width="90px" class="upload-fields">
-      <el-form-item v-if="singleGarment" label="款式名" prop="title">
-        <el-input v-model.trim="form.title" aria-label="服饰名称" maxlength="40" placeholder="如：法式碎花连衣裙" />
+      :disabled="locked" :label-width="at('90px', '120px')" class="upload-fields">
+      <el-form-item v-if="singleGarment" :label="at('款式名', 'Name')" prop="title">
+        <el-input v-model.trim="form.title" :aria-label="at('服饰名称', 'Garment name')" maxlength="40" :placeholder="at('如：法式碎花连衣裙', 'e.g. French floral dress')" />
       </el-form-item>
-      <el-form-item label="性别" prop="gender">
+      <el-form-item :label="at('性别', 'Gender')" prop="gender">
         <el-radio-group v-model="form.gender">
-          <el-radio v-for="(label, key) in dicts.genders" :key="key" :value="key">{{ label }}</el-radio>
+          <el-radio v-for="(label, key) in dicts.genders" :key="key" :value="key">{{ trDict('gender', key, label) }}</el-radio>
         </el-radio-group>
       </el-form-item>
-      <el-form-item label="类型" prop="setType">
+      <el-form-item :label="at('类型', 'Type')" prop="setType">
         <el-radio-group v-model="form.setType">
-          <el-radio value="">不指定</el-radio>
+          <el-radio value="">{{ at('不指定', 'Any') }}</el-radio>
           <el-radio v-for="(label, key) in dicts.setTypes" :key="key" :value="key"
-            :disabled="collectionKey === 'suit' && key !== 'suit'">{{ label }}</el-radio>
+            :disabled="collectionKey === 'suit' && key !== 'suit'">{{ trDict('setType', key, label) }}</el-radio>
         </el-radio-group>
       </el-form-item>
-      <el-form-item label="品类" prop="categoryId">
-        <el-select v-model="form.categoryId" clearable aria-label="品类" placeholder="选填">
-          <el-option v-for="d in dicts.category" :key="d.id" :label="d.name" :value="d.id" />
+      <el-form-item :label="at('品类', 'Category')" prop="categoryId">
+        <el-select v-model="form.categoryId" clearable :aria-label="at('品类', 'Category')" :placeholder="at('选填', 'Optional')">
+          <el-option v-for="d in dicts.category" :key="d.id" :label="trCategoryName(d.name)" :value="d.id" />
         </el-select>
       </el-form-item>
-      <el-form-item label="套装零售价" prop="suitPrice">
+      <el-form-item :label="at('套装零售价', 'Set Price')" prop="suitPrice">
         <el-input v-model="form.suitPrice" type="number" min="0" max="999999.99" step="0.01"
-          aria-label="套装零售价（元）" placeholder="选填"><template #append>元</template></el-input>
+          :aria-label="at('套装零售价（元）', 'Set price (CNY)')" :placeholder="at('选填', 'Optional')"><template #append>{{ at('元', 'CNY') }}</template></el-input>
       </el-form-item>
-      <el-form-item label="上装零售价" prop="topPrice">
+      <el-form-item :label="at('上装零售价', 'Top Price')" prop="topPrice">
         <el-input v-model="form.topPrice" type="number" min="0" max="999999.99" step="0.01"
-          aria-label="上装零售价（元）" placeholder="选填"><template #append>元</template></el-input>
+          :aria-label="at('上装零售价（元）', 'Top price (CNY)')" :placeholder="at('选填', 'Optional')"><template #append>{{ at('元', 'CNY') }}</template></el-input>
       </el-form-item>
-      <el-form-item label="下装零售价" prop="bottomPrice">
+      <el-form-item :label="at('下装零售价', 'Bottom Price')" prop="bottomPrice">
         <el-input v-model="form.bottomPrice" type="number" min="0" max="999999.99" step="0.01"
-          aria-label="下装零售价（元）" placeholder="选填"><template #append>元</template></el-input>
+          :aria-label="at('下装零售价（元）', 'Bottom price (CNY)')" :placeholder="at('选填', 'Optional')"><template #append>{{ at('元', 'CNY') }}</template></el-input>
       </el-form-item>
-      <el-form-item label="折扣说明">
-        <el-input v-model.trim="form.discountText" maxlength="60" placeholder="选填，如：凭此码 9 折" />
+      <el-form-item :label="at('折扣说明', 'Discount Note')">
+        <el-input v-model.trim="form.discountText" maxlength="60" :placeholder="at('选填，如：凭此码 9 折', 'Optional, e.g. 10% off with this code')" />
       </el-form-item>
-      <el-form-item label="店铺位置">
-        <el-input v-model.trim="form.shopLocation" maxlength="60" placeholder="选填，留空用账号概览里的店铺位置" />
+      <el-form-item :label="at('店铺位置', 'Store Location')">
+        <el-input v-model.trim="form.shopLocation" maxlength="60" :placeholder="at('选填，留空用账号概览里的店铺位置', 'Optional; defaults to the store location in your profile')" />
       </el-form-item>
     </el-form>
-    <p class="notice">上传后进入训练等待；可在“图片查看”或“查看仓库”中勾选服饰申请提前通过，由平台管理员审核。</p>
+    <p class="notice">{{ at('上传后进入训练等待；可在“图片查看”或“查看仓库”中勾选服饰申请提前通过，由平台管理员审核。', 'After upload, garments wait for training. To go live sooner, select them in "View Images" or "View Warehouse" and request early approval; the platform admin reviews each request.') }}</p>
     <template #footer>
-      <el-button v-if="uploading" type="warning" plain @click="requestStop">{{ stopping ? '立即中止当前图片' : '停止后续上传' }}</el-button>
-      <el-button v-else @click="dialog = false">{{ started ? '完成' : '取消' }}</el-button>
-      <el-button v-if="!uploading && failed" :disabled="uploading" @click="retryFailed">重试失败项（{{ failed }}）</el-button>
+      <el-button v-if="uploading" type="warning" plain @click="requestStop">{{ stopping ? at('立即中止当前图片', 'Abort Current Image') : at('停止后续上传', 'Stop Remaining Uploads') }}</el-button>
+      <el-button v-else @click="dialog = false">{{ started ? at('完成', 'Done') : at('取消', 'Cancel') }}</el-button>
+      <el-button v-if="!uploading && failed" :disabled="uploading" @click="retryFailed">{{ at(`重试失败项（${failed}）`, `Retry Failed (${failed})`) }}</el-button>
       <el-button type="primary" :loading="uploading" :disabled="!pending" @click="submit">
-        {{ singleGarment ? '上传' : started ? `上传剩余 ${pending} 张` : `上传 ${pending} 张` }}
+        {{ singleGarment ? at('上传', 'Upload') : started ? at(`上传剩余 ${pending} 张`, `Upload Remaining ${pending}`) : at(`上传 ${pending} 张`, `Upload ${pending}`) }}
       </el-button>
     </template>
   </el-dialog>

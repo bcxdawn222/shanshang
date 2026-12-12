@@ -66,6 +66,7 @@ const TITLE_EN: Record<string, string> = {
   服饰审核: 'Garment Review',
   服饰管理: 'Garment Management',
   增值服务: 'Value-added Services',
+  店铺资料: 'Store Profile',
   标签字典: 'Dictionaries',
   设备与投放: 'Devices & Ads',
   设备管理: 'Devices',
@@ -124,4 +125,45 @@ export function overseasError(error: unknown): string {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
   if (message && (adminLocale.value === 'zh' || !/[\u3400-\u9fff]/.test(message))) return message;
   return at('操作失败，请刷新后重试', 'Request failed. Please refresh and try again.') + (code ? ` (${code})` : '');
+}
+
+const CJK = /[\u3400-\u9fff]/;
+
+/** 报错文字：中文界面照常显示服务端消息；英文界面只显示不含中文的消息，否则显示英文兜底 */
+export function errText(error: unknown, zh: string, en: string): string {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  if (adminLocale.value !== 'en') return message || zh;
+  return message && !CJK.test(message) ? message : en;
+}
+
+/** 服务端给的中文短语（如批量操作的跳过原因）：英文界面下返回空串，由调用方省略 */
+export function zhOnly(text: string): string {
+  return adminLocale.value === 'en' && CJK.test(text) ? '' : text;
+}
+
+const dateLocale = () => (adminLocale.value === 'en' ? 'en-US' : 'zh-CN');
+export const fmtDateTime = (ms: number): string => new Date(ms).toLocaleString(dateLocale());
+export const fmtClock = (ms: number): string =>
+  new Date(ms).toLocaleTimeString(dateLocale(), { hour: '2-digit', minute: '2-digit' });
+
+/** 代码里弹出的确认框不跟随 el-config-provider 的语言，按钮文字要自己给 */
+export const confirmButtons = () => ({ confirmButtonText: at('确定', 'OK'), cancelButtonText: at('取消', 'Cancel') });
+
+/** 「我的服饰」左侧分类（与 merchandisingApi.ts 的 COLLECTIONS 对应） */
+const COLLECTION_TEXT: Record<string, [string, string]> = {
+  male: ['男装', 'Men'], female: ['女装', 'Women'], kid: ['童装', 'Kids'],
+  suit: ['套装', 'Sets'], hot: ['热门', 'Trending'], other: ['其他', 'Other'],
+};
+export function trCollection(key: string): string {
+  const t = COLLECTION_TEXT[key];
+  return t ? at(...t) : key;
+}
+
+/** 服务端字典里的性别、类型（server/src/lib/garments.js 的 GENDERS / SET_TYPES） */
+const DICT_EN: Record<'gender' | 'setType', Record<string, string>> = {
+  gender: { female: 'Women', male: 'Men', kid: 'Kids' },
+  setType: { suit: 'Seasonal Set', single: 'Single Top' },
+};
+export function trDict(kind: 'gender' | 'setType', key: string | number, zh: string): string {
+  return adminLocale.value === 'en' ? DICT_EN[kind][String(key)] || zh : zh;
 }

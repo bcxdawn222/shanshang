@@ -31,7 +31,7 @@ test('没开通：统计、设备、尺码表、核销接口都挡住；上传�
   const me = (await get('/api/auth/me')).json();
   assert.equal(me.features.gate, true);
   assert.ok(me.features.items.every(i => !i.active), '默认全部没开通');
-  assert.deepEqual(me.features.items.find(i => i.key === 'train_boost').price, '199 元/年');
+  assert.deepEqual(me.features.items.find(i => i.key === 'train_boost').price, '*** 元/年');
 });
 
 test('总后台开通后能用、到期自动关、关闭生效；都记操作日志；商家不能自己开', async t => {

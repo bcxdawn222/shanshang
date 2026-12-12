@@ -5,7 +5,7 @@ import { HttpError } from './http.js';
 export type FeatureKey = 'train_boost' | 'stats_board' | 'data_hosting' | 'size_charts' | 'devices' | 'redeem' | 'home';
 /** page：开通后商家后台多出的页面；null 表示不加页面（只改规则或由平台代办） */
 export const FEATURES: Record<FeatureKey, { label: string; price: string; desc: string; page: string | null }> = {
-  train_boost: { label: '渲染训练时长提速包', price: '199 元/年', desc: '上传后 5–10 分钟上架；不开通为 20–30 分钟', page: null },
+  train_boost: { label: '渲染训练时长提速包', price: '*** 元/年', desc: '正常付费无订阅上传时长为30分钟以上，需要排队，订阅后，将视排队情况自动提前训练。', page: null },
   data_hosting: { label: '后台数据代管', price: '399 元/年', desc: '由平台替你上传服饰、完成训练', page: null },
   stats_board: { label: '经营数据看板', price: '29 元/年', desc: '点位级经营数据：曝光、试穿、拍照、核销、服饰排行', page: '/merchant/stats' },
   size_charts: { label: '品牌尺码表', price: '', desc: '体态识别按你的尺码表给顾客推荐尺码', page: '/merchant/size-charts' },

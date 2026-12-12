@@ -17,11 +17,13 @@ export function getAccountView(db, id) {
   if (a.role === 'merchant') {
     const m = db
       .prepare(
-        'SELECT brand_name, contact, shop_location, slot_quota, review_note, reviewed_at FROM merchant WHERE account_id = ?',
+        'SELECT brand_name, contact, shop_location, slot_quota, review_note, reviewed_at, logo_key FROM merchant WHERE account_id = ?',
       )
       .get(id);
     view.merchant = {
       brandName: m.brand_name,
+      // 商家自己的标志（商家后台左上角）；空串表示没上传
+      logoUrl: m.logo_key ? `media/${m.logo_key}` : '',
       contact: m.contact,
       shopLocation: m.shop_location,
       slotQuota: m.slot_quota,

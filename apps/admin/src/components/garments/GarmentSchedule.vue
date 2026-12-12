@@ -4,6 +4,7 @@ import { Calendar, FolderOpened, Plus } from '@element-plus/icons-vue';
 import { ElMessage } from 'element-plus';
 import { api } from '../../api.js';
 import type { Garment } from '../../merchandisingApi.ts';
+import { at, errText, fmtDateTime } from '../../i18n';
 
 const props = defineProps<{ items: Garment[]; collectionLabel: string }>();
 const emit = defineEmits<{ changed: []; files: [at: number] }>();
@@ -25,56 +26,56 @@ const disabledDate = (value: Date) => {
   return ms < now - 86400000 || ms > now + MAX_SCHEDULE_MS;
 };
 function validDate(): number | null {
-  const at = date.value?.getTime();
+  const when = date.value?.getTime();
   const now = Date.now();
-  if (!at || at <= now) { ElMessage.warning('请选择未来的上新时间'); return null; }
-  if (at > now + MAX_SCHEDULE_MS) { ElMessage.warning('上新时间须在未来一年内'); return null; }
-  return at;
+  if (!when || when <= now) { ElMessage.warning(at('请选择未来的上新时间', 'Pick a future release time')); return null; }
+  if (when > now + MAX_SCHEDULE_MS) { ElMessage.warning(at('上新时间须在未来一年内', 'The release time must be within the next year')); return null; }
+  return when;
 }
 async function create() {
   if (saving.value) return;
-  const at = validDate();
-  if (!at) return;
-  if (!garmentId.value) { ElMessage.warning('请选择仓库款式'); return; }
-  await save(garmentId.value, at);
+  const when = validDate();
+  if (!when) return;
+  if (!garmentId.value) { ElMessage.warning(at('请选择仓库款式', 'Choose a warehouse item')); return; }
+  await save(garmentId.value, when);
 }
-async function save(id: number, at: number | null) {
+async function save(id: number, when: number | null) {
   if (saving.value) return;
   saving.value = true;
   try {
-    await api(`merchant/garments/${id}/schedule`, { method: 'PATCH', body: { publishAt: at } });
-    if (at !== null && garmentId.value === id) garmentId.value = undefined;
-    ElMessage.success(at === null ? '已取消计划' : '定时上新已保存');
+    await api(`merchant/garments/${id}/schedule`, { method: 'PATCH', body: { publishAt: when } });
+    if (when !== null && garmentId.value === id) garmentId.value = undefined;
+    ElMessage.success(when === null ? at('已取消计划', 'Plan cancelled') : at('定时上新已保存', 'Scheduled release saved'));
     emit('changed');
-  } catch (error) { ElMessage.error(error instanceof Error ? error.message : '保存失败'); }
+  } catch (error) { ElMessage.error(errText(error, '保存失败', 'Failed to save')); }
   finally { saving.value = false; }
 }
-function filePlan() { const at = validDate(); if (at) emit('files', at); }
+function filePlan() { const when = validDate(); if (when) emit('files', when); }
 function state(item: Garment) {
-  if (item.scheduleState === 'cancelled') return '已取消';
-  if (item.scheduleState === 'published') return '已发布';
-  if (item.status === 'rejected' || item.status === 'offline') return '等待审核处理';
-  if (item.status === 'reviewing') return '等待审核完成';
-  return (item.publishAt ?? 0) <= Date.now() ? '等待展示格位' : '待上新';
+  if (item.scheduleState === 'cancelled') return at('已取消', 'Cancelled');
+  if (item.scheduleState === 'published') return at('已发布', 'Published');
+  if (item.status === 'rejected' || item.status === 'offline') return at('等待审核处理', 'Awaiting review action');
+  if (item.status === 'reviewing') return at('等待审核完成', 'Awaiting review');
+  return (item.publishAt ?? 0) <= Date.now() ? at('等待展示格位', 'Waiting for a display slot') : at('待上新', 'Scheduled');
 }
 </script>
 <template>
   <section class="schedule-section">
-    <h3><el-icon><Calendar /></el-icon>定时上新计划</h3>
+    <h3><el-icon><Calendar /></el-icon>{{ at('定时上新计划', 'Scheduled Releases') }}</h3>
     <div class="schedule-form">
-      <el-select v-model="garmentId" filterable clearable placeholder="选择仓库款式" aria-label="上新款式">
+      <el-select v-model="garmentId" filterable clearable :placeholder="at('选择仓库款式', 'Choose a warehouse item')" :aria-label="at('上新款式', 'Item to release')">
         <el-option v-for="item in warehouse" :key="item.id" :label="item.title" :value="item.id" />
       </el-select>
-      <el-date-picker v-model="date" type="datetime" placeholder="上新时间" aria-label="上新时间" :disabled-date="disabledDate" />
-      <el-button :icon="Plus" type="primary" :loading="saving" @click="create">新建定时任务</el-button>
-      <el-button :icon="FolderOpened" @click="filePlan">上新文件选择</el-button>
+      <el-date-picker v-model="date" type="datetime" :placeholder="at('上新时间', 'Release time')" :aria-label="at('上新时间', 'Release time')" :disabled-date="disabledDate" />
+      <el-button :icon="Plus" type="primary" :loading="saving" @click="create">{{ at('新建定时任务', 'New Scheduled Release') }}</el-button>
+      <el-button :icon="FolderOpened" @click="filePlan">{{ at('上新文件选择', 'Choose Files to Release') }}</el-button>
     </div>
-    <el-table :data="tasks" max-height="320" empty-text="当前分类暂无上新计划">
-      <el-table-column prop="title" label="款式" min-width="140" show-overflow-tooltip />
-      <el-table-column label="上新时间" min-width="170"><template #default="{ row }">{{ row.publishAt ? new Date(row.publishAt).toLocaleString('zh-CN') : '—' }}</template></el-table-column>
-      <el-table-column label="状态" min-width="130"><template #default="{ row }">{{ state(row) }}</template></el-table-column>
-      <el-table-column label="操作" width="90"><template #default="{ row }">
-        <el-button v-if="row.scheduleState === 'pending'" link type="danger" :disabled="saving" @click="save(row.id, null)">取消</el-button>
+    <el-table :data="tasks" max-height="320" :empty-text="at('当前分类暂无上新计划', 'No scheduled releases in this category')">
+      <el-table-column prop="title" :label="at('款式', 'Item')" min-width="140" show-overflow-tooltip />
+      <el-table-column :label="at('上新时间', 'Release Time')" min-width="170"><template #default="{ row }">{{ row.publishAt ? fmtDateTime(row.publishAt) : '—' }}</template></el-table-column>
+      <el-table-column :label="at('状态', 'Status')" min-width="130"><template #default="{ row }">{{ state(row) }}</template></el-table-column>
+      <el-table-column :label="at('操作', 'Action')" width="90"><template #default="{ row }">
+        <el-button v-if="row.scheduleState === 'pending'" link type="danger" :disabled="saving" @click="save(row.id, null)">{{ at('取消', 'Cancel') }}</el-button>
       </template></el-table-column>
     </el-table>
   </section>

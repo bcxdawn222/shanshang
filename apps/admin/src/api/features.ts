@@ -25,7 +25,7 @@ export function parseFeatures(v: unknown): FeatureStates | null {
 }
 
 /** 始终可用的商家页面 */
-export const ALWAYS_PAGES = ['/merchant/garments', '/merchant/services', '/merchant/password'];
+export const ALWAYS_PAGES = ['/merchant/garments', '/merchant/services', '/merchant/profile', '/merchant/password'];
 
 /** 收起功能时商家能进的页面；null 表示不收起（全站开关关着或没拿到数据） */
 export function allowedMerchantPages(f: FeatureStates | null): string[] | null {
