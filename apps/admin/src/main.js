@@ -1,10 +1,10 @@
 import './initAntiDevtool.js';
-import ElementPlus from 'element-plus';
-import zhCn from 'element-plus/es/locale/lang/zh-cn';
-import 'element-plus/dist/index.css';
+import { ElLoading, ElMessage } from 'element-plus';
+import 'element-plus/es/components/loading/style/css';
+import 'element-plus/es/components/message/style/css';
+import 'element-plus/es/components/message-box/style/css';
 // 商家后台暗色主题（SET-04）：html.dark 时生效
 import 'element-plus/theme-chalk/dark/css-vars.css';
-import { ElMessage } from 'element-plus';
 import { createApp } from 'vue';
 import App from './App.vue';
 import { bumpSessionEpoch, onUnauthorized } from './api.js';
@@ -40,4 +40,5 @@ loadPublicSettings();
 const app = createApp(App);
 // 兜底：未捕获的组件错误只记日志，不让整页白屏
 app.config.errorHandler = (err) => console.error(err);
-app.use(ElementPlus, { locale: zhCn }).use(router).mount('#app');
+app.directive('loading', ElLoading.directive);
+app.use(router).mount('#app');

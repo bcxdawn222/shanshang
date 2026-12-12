@@ -1,6 +1,8 @@
 import { fileURLToPath } from 'node:url';
 import vue from '@vitejs/plugin-vue';
 import { defineConfig } from 'vite';
+import Components from 'unplugin-vue-components/vite';
+import { ElementPlusResolver } from 'unplugin-vue-components/resolvers';
 import { resolveProductEdition } from '../../packages/shared/buildEdition.ts';
 import { businessObfuscator } from '../../packages/shared/viteObfuscator.mjs';
 import { aiGuardPlugin } from '../../packages/shared/viteAiGuard.mjs';
@@ -10,7 +12,8 @@ const adminRoot = fileURLToPath(new URL('.', import.meta.url));
 // 线上挂在 nginx 的 /sl/admin/ 下，接口在 /sl/api/；开发时 /api 代理到本机服务端
 export default defineConfig(({ command }) => ({
   base: command === 'build' ? process.env.ADMIN_BASE || '/sl/admin/' : '/',
-  plugins: [vue(), businessObfuscator({ appRoot: adminRoot }),
+  plugins: [vue(), Components({ dirs: [], dts: false, directives: false, resolvers: [ElementPlusResolver({ importStyle: 'css' })] }),
+    businessObfuscator({ appRoot: adminRoot }),
     aiGuardPlugin({ app: 'admin', apiBase: '/sl/api/' })],
   define: {
     'import.meta.env.VITE_PRODUCT_EDITION': JSON.stringify(resolveProductEdition()),
