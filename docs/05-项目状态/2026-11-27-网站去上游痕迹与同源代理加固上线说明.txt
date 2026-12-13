@@ -1,0 +1,21 @@
+网站去上游痕迹与同源反向代理加固上线说明
+
+一、发布结果
+- 正式版本：20261127-151106-anti-reverse（上一版本：20261127-101050-anti-reverse）
+- 发布时间：2026-11-27 15:11（America/New_York）；北京时间 2026-11-28 04:11
+- 更新范围：服务端、设备端 /mc/、管理后台 /sl/admin/（无需重装客户端，刷新即生效）
+- 保持不变：/etc/shanshang/server.env（CONSUMER_TEST_DEVICE_IDS=6,14,15）、Nginx 配置、1.0.8 下载页与全部历史数据（140 件服饰、15 台设备、6/14/15 号设备各 64 个角色）。
+
+二、本次加固内容
+1. 同源反向代理：浏览器所有实时引擎 HTTP 信令改走本站 /sl/api/device/rt/*，凭据改用 AES-256-GCM 封装票据（rt1.*）和中性头 X-Rt-Token，不再直连上游域名、不下发原始 tk-* 密钥、不直连第三方对象存储；代理实时校验设备启用状态。
+2. 接口与参考图去标识化：/sl/api/health 改为 engineConfigured，/device/xmax-key 已下线（404）改为 /device/rt-token，服饰与角色参考图及 relay 上报改用 rtref1: 编码，后台字段改为 renderReady / computeRatio（算力换算比例）。
+3. 构建清洗与零泄露门禁：SDK 文件名中性化为 assets/rt-core-[hash].js 与 assets/m-[hash].js，清洗全部品牌标识并做轻量 RC4 混淆；构建期强制校验 0 上游品牌/域名泄露。
+
+三、验证与核对
+- 本地：typecheck、服务端 207/207、设备身份 20/20、130 个构建产物扫描及真实 Chromium 端到端抓包验收全部通过。
+- 线上：副本预演、verify_device_release.py（30 设备 + 100 后台 + 107 公网资源 + ffmpeg 转码）及双域名 HTTPS 实测全部通过（/sl/api/health 与 rt-core JS 均 0 上游痕迹，/device/xmax-key=404）。
+
+四、记录位置
+- 发布日志：D:\Desktop\赛博换装\shanshang\logs\deploy-20261127-151106-anti-reverse.log
+- 线上核验日志：D:\Desktop\赛博换装\shanshang\logs\device-release-check-20261127-151152.log
+- 服务器备份：/opt/shanshang/backups/20261127-151106-anti-reverse

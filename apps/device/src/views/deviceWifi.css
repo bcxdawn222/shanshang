@@ -1,0 +1,23 @@
+.device-admin-body { flex-direction: column; }
+.device-admin-tools { display: flex; justify-content: flex-end; padding: 8px 0; flex: 0 0 auto; }
+.device-wifi-open, .device-wifi .btn { display: inline-flex; align-items: center; gap: 10px; min-height: 48px; font-size: 16px; }
+.device-wifi-open svg, .device-wifi svg { width: 22px; height: 22px; flex: 0 0 22px; }
+.device-wifi .glass-modal-card { width: min(520px, 100%); max-height: calc(100dvh - 24px); overflow-y: auto; padding: 20px; background: #fff; color: #1d1d1f; }
+.device-wifi .glass-modal-title { font-size: 22px; }
+.device-wifi .glass-modal-body { gap: 12px; min-width: 0; }
+.device-wifi p { margin: 0; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; }
+.device-wifi-current { color: #315d46; }
+.device-wifi-status { color: #555; }
+.device-wifi-status:empty { display: none; }
+.device-wifi-list { display: grid; max-height: 32dvh; overflow-y: auto; gap: 6px; }
+.device-wifi .device-wifi-network { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; width: 100%; text-align: left; border-radius: 8px; padding: 10px; }
+.device-wifi-network[aria-pressed="true"] { outline: 2px solid #288154; outline-offset: -2px; }
+.device-wifi-name { overflow-wrap: anywhere; }
+.device-wifi-badge { font-size: 12px; color: #555; }
+.device-wifi-form, .device-wifi-password { display: grid; gap: 10px; min-width: 0; }
+.device-wifi-form[hidden], .device-wifi-password[hidden] { display: none; }
+.device-wifi-form h3 { margin: 0; font-size: 18px; overflow-wrap: anywhere; }
+.device-wifi-password input:not([type="checkbox"]) { box-sizing: border-box; width: 100%; min-width: 0; min-height: 48px; border: 1px solid #aeb4b0; border-radius: 6px; padding: 10px; font-size: 16px; }
+.device-wifi-reveal { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 14px; }
+.device-wifi-reveal input { width: 20px; height: 20px; }
+.device-wifi .btn:disabled { opacity: .6; }

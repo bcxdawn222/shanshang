@@ -1,0 +1,41 @@
+﻿# 服饰批量导入与提前通过上线说明
+
+2026-11-24发布完成，版本20261124-005229-garment-import，上一版本20261119-022927-device-mc。
+
+## 使用入口
+
+商家和总后台：https://ntylxxgc.top/sl/admin/ 。设备网页：https://ntylxxgc.top/mc/ ，刷新或重新进入后载入新版。
+
+## 本次上线内容
+
+1. 双图文件夹上传：分别选择展示图、试穿图文件夹，按同名编号配对；缺图、重名会提示。
+2. 商家批量提前通过：在“图片查看／查看仓库”勾选服饰操作。被平台驳回或下架的服饰仍需管理员处理。
+3. 类型、品类、主色改为选填，执行了数据库迁移018_optional_garment_tags.sql。
+4. 设备网页同批更新，包含此前恢复的取景距离调节。
+5. 收费未改动。
+
+## 验证结果
+
+本地184项服务端测试通过，后台与设备前端构建通过。
+
+发布前在线上数据库副本上预演迁移：event、stat_daily、merchant、point_ledger、recharge_order、snapshot、garment（103行）、account、session逐列核对一致，完整性与外键检查通过，旧版本服务可读取迁移后的库。
+
+发布后：服务active，健康接口正常，018迁移已记录，数据库integrity_check为ok。公网HTTP与HTTPS的后台、设备首页与本地构建一致，入口资源均返回200。
+
+真实商家账号下的上传和提前通过操作没有在线上执行，以免写入测试数据，需要现场确认。
+
+## 发布过程中的脚本调整
+
+1. 发布校验原先按列顺序比较历史表，018迁移会改变garment列顺序。现改为按列名排序后逐列比较值，文件为D:\Desktop\赛博换装\shanshang\scripts\subscription-release-check.mjs。
+2. 发布脚本新增garment-import功能项；传入--bind-address时，公网核验也绕过本机代理。文件为D:\Desktop\赛博换装\shanshang\scripts\deploy_subscription.py。
+3. 本机开启Mihomo代理时SSH被拦截，需要加--bind-address 192.168.10.179（本机WLAN地址，会变化）。
+
+## 回退
+
+数据库备份：/opt/shanshang/backups/20261124-005229-garment-import。服务器上另有两个预演目录：20261124-005146-garment-import-backend和20261124-005212-garment-import-backend，未启用，可清理。
+
+## 记录文件
+
+发布日志：D:\Desktop\赛博换装\shanshang\logs\deploy-20261124-005229-garment-import.log
+
+发布包：D:\Desktop\赛博换装\shanshang\deploy\out\20261124-005229-garment-import.tar.gz

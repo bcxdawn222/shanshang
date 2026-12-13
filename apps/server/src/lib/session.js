@@ -43,3 +43,8 @@ export function revokeSession(db, token) {
 export function revokeAllSessions(db, accountId) {
   db.prepare('DELETE FROM session WHERE account_id = ?').run(accountId);
 }
+
+/** 定期清理已过期会话，防止 session 表无限累积 */
+export function purgeExpiredSessions(db, nowMs) {
+  return db.prepare('DELETE FROM session WHERE expires_at <= ?').run(nowMs).changes;
+}

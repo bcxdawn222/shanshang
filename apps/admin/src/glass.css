@@ -1,0 +1,565 @@
+/*
+ * 苹果毛玻璃（glassmorphism）主题：只覆盖样式，不涉及业务。
+ * 1. 设计变量（--glass-*）+ Element Plus 变量覆盖（主色、字体、圆角、文字色）
+ * 2. 页面底层柔和冷白光斑（系统蓝 + 青色点缀，接近 Apple 后台的克制观感）
+ * 3. 卡片 / 对话框 / 弹出层 / 表格容器的玻璃质感
+ * 4. 不支持 backdrop-filter 或用户要求降低透明度时，退回接近不透明的背景
+ *
+ * 注意：el-dialog 默认不 append-to-body，遮罩是 position: fixed。
+ * backdrop-filter 会让祖先元素成为 fixed 的包含块，所以 .el-main / .el-container
+ * 这类对话框的祖先上不要加 backdrop-filter / transform。
+ *
+ * 圆角刻度（全站只用这几档，新增样式请对齐）：
+ * -  6px  tag、下拉选项、骨架屏条目等小块
+ * -  8px  输入框 / 下拉框 / 数字框 / 分页按钮
+ * - 10px  按钮、菜单项、提示条
+ * - 12px  弹出层、表格容器、消息提示、内嵌状态面板（如加载失败）
+ * - 20px  卡片、对话框、消息框
+ */
+
+/* ---------- 浅色 ---------- */
+:root {
+  --glass-font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', sans-serif;
+  /* 更通透（向登录卡片看齐）：模糊减半、底色降到 0.48；表格行仍不透明，数据可读性不受影响 */
+  --glass-blur: blur(12px) saturate(160%);
+  --glass-blur-strong: blur(20px) saturate(170%);
+
+  /* 玻璃面 */
+  --glass-bg: rgba(255, 255, 255, 0.48);
+  --glass-bg-strong: rgba(255, 255, 255, 0.8);
+  --glass-border: rgba(255, 255, 255, 0.65);
+  --glass-edge: rgba(0, 0, 0, 0.08);
+  --glass-hairline: rgba(0, 0, 0, 0.06);
+  --glass-shadow: 0 8px 32px rgba(40, 46, 110, 0.08), 0 1px 2px rgba(0, 0, 0, 0.04);
+  --glass-shadow-pop: 0 12px 40px rgba(40, 46, 110, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06);
+  --glass-fallback: rgba(255, 255, 255, 0.96);
+  --glass-fallback-strong: #fff;
+
+  /* 选中 / 高亮 */
+  --glass-accent-text: var(--el-color-primary-dark-2);
+  --glass-accent-fill: rgba(var(--el-color-primary-rgb), 0.12);
+  --glass-hover-fill: rgba(0, 0, 0, 0.045);
+
+  /* 表格：可读性优先，行背景用不透明色（固定列吸附时也不会透出底下的内容） */
+  --glass-table-row: #fff;
+  --glass-table-header: #f5f5f7;
+  --glass-table-striped: #fafafc;
+  --glass-table-hover: #eef5fd;
+
+  /* 页面底色 + 光斑 */
+  --glass-page-color: #f5f5f7;
+  --glass-page-bg:
+    radial-gradient(ellipse at 12% 4%, rgba(10, 132, 255, 0.1) 0, rgba(10, 132, 255, 0) 40%),
+    radial-gradient(ellipse at 92% 12%, rgba(90, 200, 250, 0.11) 0, rgba(90, 200, 250, 0) 42%),
+    radial-gradient(ellipse at 78% 96%, rgba(0, 113, 227, 0.07) 0, rgba(0, 113, 227, 0) 44%),
+    linear-gradient(160deg, #fbfbfd 0%, #f1f3f7 100%);
+  /* 登录页光斑更明显一些 */
+  --glass-auth-bg:
+    radial-gradient(ellipse at 18% 18%, rgba(10, 132, 255, 0.2) 0, rgba(10, 132, 255, 0) 48%),
+    radial-gradient(ellipse at 84% 14%, rgba(90, 200, 250, 0.24) 0, rgba(90, 200, 250, 0) 50%),
+    radial-gradient(ellipse at 62% 90%, rgba(52, 199, 89, 0.08) 0, rgba(52, 199, 89, 0) 48%),
+    linear-gradient(150deg, #fbfdff 0%, #eef3f9 100%);
+
+  /* Element Plus：苹果蓝主色（#0071e3 与白色对比度约 4.7:1，满足 AA） */
+  --el-color-primary: #0071e3;
+  --el-color-primary-rgb: 0, 113, 227;
+  --el-color-primary-light-3: #4d9ceb;
+  --el-color-primary-light-5: #80b8f1;
+  --el-color-primary-light-7: #b3d4f7;
+  --el-color-primary-light-8: #cce3f9;
+  --el-color-primary-light-9: #e6f1fc;
+  --el-color-primary-dark-2: #005ab6;
+
+  --el-font-family: var(--glass-font);
+  --el-border-radius-base: 10px;
+  --el-border-radius-small: 6px;
+
+  /*
+   * 尺寸标准（与登录卡片一致）：
+   * - 默认控件 40px（工具栏按钮 / 筛选框，触控目标接近 44px）
+   * - 表单内控件 42px（见下方 .el-form），圆角 8px
+   * - large = 46px，用于独立表单的主按钮（提交 / 保存）
+   */
+  --el-component-size: 40px;
+  --el-component-size-large: 46px;
+  --el-input-border-radius: 8px;
+
+  --el-text-color-primary: #1d1d1f;
+  --el-text-color-regular: #3c3c43;
+  /* 玻璃面变透后按最坏光斑底重算：secondary 4.79:1、placeholder 4.77:1（原值 4.07 / 3.07 不达标） */
+  --el-text-color-secondary: #636366;
+  --el-text-color-placeholder: #6e6e73;
+
+  /* 输入框边框是控件边界，需 ≥3:1（WCAG 1.4.11）；更浅的 -light / -lighter 是装饰分隔线，不受此限 */
+  --el-border-color: #808086;
+  --el-border-color-light: #dedee3;
+  --el-border-color-lighter: #e8e8ed;
+  --el-border-color-extra-light: #f0f0f5;
+
+  /* 输入框 / 按钮等的底色半透明，叠在玻璃上更通透 */
+  --el-fill-color-blank: rgba(255, 255, 255, 0.72);
+  --el-bg-color-overlay: var(--glass-bg-strong);
+  --el-overlay-color-lighter: rgba(0, 0, 0, 0.28);
+}
+
+/* ---------- 深色（商家后台 html.dark，覆盖 Element Plus dark css-vars） ---------- */
+html.dark {
+  --glass-bg: rgba(30, 30, 38, 0.46);
+  --glass-bg-strong: rgba(38, 38, 46, 0.8);
+  --glass-border: rgba(255, 255, 255, 0.1);
+  --glass-edge: rgba(255, 255, 255, 0.12);
+  --glass-hairline: rgba(255, 255, 255, 0.08);
+  --glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.4), 0 1px 2px rgba(0, 0, 0, 0.3);
+  --glass-shadow-pop: 0 16px 48px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.35);
+  --glass-fallback: rgba(28, 28, 34, 0.97);
+  --glass-fallback-strong: #26262e;
+
+  --glass-accent-text: var(--el-color-primary-dark-2);
+  --glass-accent-fill: rgba(var(--el-color-primary-rgb), 0.22);
+  --glass-hover-fill: rgba(255, 255, 255, 0.06);
+
+  --glass-table-row: #1c1c22;
+  --glass-table-header: #25252d;
+  --glass-table-striped: #202027;
+  --glass-table-hover: #23303f;
+
+  --glass-page-color: #0d0e14;
+  --glass-page-bg:
+    radial-gradient(ellipse at 10% 5%, rgba(10, 132, 255, 0.13) 0, rgba(10, 132, 255, 0) 42%),
+    radial-gradient(ellipse at 92% 12%, rgba(90, 200, 250, 0.09) 0, rgba(90, 200, 250, 0) 46%),
+    radial-gradient(ellipse at 76% 96%, rgba(0, 113, 227, 0.07) 0, rgba(0, 113, 227, 0) 48%),
+    linear-gradient(160deg, #111318 0%, #0a0b0f 100%);
+  --glass-auth-bg:
+    radial-gradient(ellipse at 18% 18%, rgba(10, 132, 255, 0.2) 0, rgba(10, 132, 255, 0) 48%),
+    radial-gradient(ellipse at 84% 14%, rgba(90, 200, 250, 0.13) 0, rgba(90, 200, 250, 0) 52%),
+    radial-gradient(ellipse at 62% 90%, rgba(0, 113, 227, 0.1) 0, rgba(0, 113, 227, 0) 50%),
+    linear-gradient(150deg, #121821 0%, #0a0c11 100%);
+
+  /* 苹果深色系统蓝 */
+  --el-color-primary: #0a84ff;
+  --el-color-primary-rgb: 10, 132, 255;
+  --el-color-primary-light-3: #0d62b9;
+  --el-color-primary-light-5: #0f4c8a;
+  --el-color-primary-light-7: #11365b;
+  --el-color-primary-light-8: #122a43;
+  --el-color-primary-light-9: #131f2c;
+  --el-color-primary-dark-2: #3b9dff;
+
+  --el-text-color-primary: #f5f5f7;
+  --el-text-color-regular: #d1d1d6;
+  --el-text-color-secondary: #a1a1a6;
+  /* 深色输入框上 4.71:1（原 #8e8e93 只有 3.57） */
+  --el-text-color-placeholder: #a4a4a9;
+
+  /* 控件边界 ≥3:1 */
+  --el-border-color: #7a7a80;
+  --el-border-color-light: #3a3a40;
+  --el-border-color-lighter: #323238;
+  --el-border-color-extra-light: #2a2a30;
+
+  --el-bg-color: #1c1c22;
+  --el-bg-color-page: var(--glass-page-color);
+  --el-fill-color-blank: rgba(255, 255, 255, 0.06);
+  --el-bg-color-overlay: var(--glass-bg-strong);
+  --el-overlay-color-lighter: rgba(0, 0, 0, 0.5);
+}
+
+/* ---------- 降级：不支持毛玻璃 / 用户要求降低透明度 ---------- */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  :root,
+  html.dark {
+    --glass-bg: var(--glass-fallback);
+    --glass-bg-strong: var(--glass-fallback-strong);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root,
+  html.dark {
+    --glass-bg: var(--glass-fallback);
+    --glass-bg-strong: var(--glass-fallback-strong);
+  }
+}
+
+/* ---------- 页面底层 ---------- */
+html {
+  color-scheme: light;
+}
+html.dark {
+  color-scheme: dark;
+}
+body {
+  font-family: var(--glass-font);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color: var(--el-text-color-primary);
+  background-color: var(--glass-page-color);
+  background-image: var(--glass-page-bg);
+  background-attachment: fixed;
+}
+
+/* ---------- 卡片 ---------- */
+.el-card,
+html.dark .el-card {
+  --el-card-bg-color: var(--glass-bg);
+  --el-card-border-color: var(--glass-border);
+  /* 与登录卡片同一标准：更大的圆角和内边距 */
+  --el-card-border-radius: 20px;
+  --el-card-padding: 24px;
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+html.dark .el-card {
+  --el-fill-color-blank: rgba(255, 255, 255, 0.06);
+}
+.el-card__header {
+  border-bottom-color: var(--glass-hairline);
+  font-weight: 600;
+}
+
+/* ---------- 对话框 / 消息框 ---------- */
+.el-dialog {
+  --el-dialog-bg-color: var(--glass-bg-strong);
+  --el-dialog-border-radius: 20px;
+  --el-dialog-padding-primary: 24px;
+  max-width: calc(100vw - 24px);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow-pop);
+  -webkit-backdrop-filter: var(--glass-blur-strong);
+  backdrop-filter: var(--glass-blur-strong);
+}
+.el-dialog__title {
+  font-weight: 600;
+}
+/* 关闭按钮固定 48×48、top:0；内边距改成 24px 后要跟着下移，和标题居中对齐 */
+.el-dialog__headerbtn {
+  top: calc(var(--el-dialog-padding-primary) - 12px);
+  right: calc(var(--el-dialog-padding-primary) - 12px);
+}
+.el-message-box {
+  /* 与对话框同一档 20px */
+  --el-messagebox-border-radius: 20px;
+  --el-messagebox-padding-primary: 18px;
+  background-color: var(--glass-bg-strong);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow-pop);
+  -webkit-backdrop-filter: var(--glass-blur-strong);
+  backdrop-filter: var(--glass-blur-strong);
+}
+.el-message-box__title {
+  font-weight: 600;
+}
+
+/* ---------- 下拉 / 弹出层 ---------- */
+.el-popper {
+  --el-popper-border-radius: 12px;
+}
+.el-popper.is-light,
+.el-select__popper.el-popper,
+.el-picker__popper.el-popper,
+.el-dropdown__popper.el-popper,
+.el-autocomplete__popper.el-popper,
+.el-popover.el-popper {
+  background: var(--glass-bg-strong);
+  border: 1px solid var(--glass-edge);
+  box-shadow: var(--glass-shadow-pop);
+  -webkit-backdrop-filter: var(--glass-blur-strong);
+  backdrop-filter: var(--glass-blur-strong);
+}
+/* 半透明面板上小三角会叠出深色菱形，去掉（macOS 菜单本来也没有箭头） */
+.el-popper.is-light > .el-popper__arrow {
+  display: none;
+}
+/* 弹层内部面板本身不再叠底色，统一由外层玻璃负责 */
+.el-picker-panel,
+.el-picker-panel__footer,
+.el-select-dropdown,
+.el-dropdown-menu {
+  background: transparent;
+}
+.el-select-dropdown__list {
+  padding: 6px;
+}
+.el-select-dropdown__item {
+  border-radius: 6px;
+}
+.el-select-dropdown__item.is-hovering {
+  background-color: var(--glass-hover-fill);
+}
+
+/* ---------- 消息提示 / 提示条 ---------- */
+.el-message {
+  border-radius: 12px;
+  box-shadow: var(--glass-shadow);
+}
+.el-alert {
+  border-radius: 10px;
+}
+
+/* ---------- 表格：玻璃外框，行背景不透明保证可读 ---------- */
+.el-table {
+  --el-table-bg-color: var(--glass-table-row);
+  --el-table-tr-bg-color: var(--glass-table-row);
+  --el-table-expanded-cell-bg-color: var(--glass-table-row);
+  --el-table-header-bg-color: var(--glass-table-header);
+  --el-table-row-hover-bg-color: var(--glass-table-hover);
+  --el-table-border-color: var(--el-border-color-lighter);
+  --el-table-header-text-color: var(--el-text-color-secondary);
+  --el-table-text-color: var(--el-text-color-regular);
+  /* 斑马纹用的是 --el-fill-color-lighter */
+  --el-fill-color-lighter: var(--glass-table-striped);
+  border-radius: 12px;
+  border: 1px solid var(--glass-border);
+  box-shadow: var(--glass-shadow);
+}
+/* 卡片 / 对话框里的表格已在玻璃面上，不再加阴影 */
+.el-card .el-table,
+.el-dialog .el-table,
+.el-tab-pane .el-card .el-table {
+  box-shadow: none;
+  border-color: var(--el-border-color-lighter);
+}
+.el-table th.el-table__cell {
+  font-weight: 600;
+}
+
+/* ---------- 菜单：半透明胶囊高亮 ---------- */
+.el-menu {
+  --el-menu-bg-color: transparent;
+  --el-menu-hover-bg-color: var(--glass-hover-fill);
+  --el-menu-active-color: var(--glass-accent-text);
+  --el-menu-item-height: 40px;
+  border-right: none;
+}
+.el-menu:not(.el-menu--horizontal) {
+  padding: 4px 0;
+}
+.el-menu:not(.el-menu--horizontal) > .el-menu-item {
+  margin: 2px 10px;
+  padding-left: 12px !important;
+  border-radius: 10px;
+}
+.el-menu-item.is-active {
+  background-color: var(--glass-accent-fill);
+  font-weight: 600;
+}
+.el-menu-item.is-active:hover {
+  background-color: var(--glass-accent-fill);
+}
+
+/* ---------- 按钮 / 输入 ---------- */
+.el-button {
+  font-weight: 500;
+}
+.el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
+  box-shadow: 0 2px 8px rgba(var(--el-color-primary-rgb), 0.28);
+}
+/* 按下时轻微下沉 1px（link / text 按钮、禁用和加载中不动）；保留 Element Plus 原有的颜色过渡 */
+.el-button:not(.is-link):not(.is-text) {
+  transition:
+    background-color 0.1s,
+    border-color 0.1s,
+    color 0.1s,
+    box-shadow 150ms ease-out,
+    transform 150ms ease-out;
+}
+.el-button:not(.is-link):not(.is-text):not(.is-disabled):not(.is-loading):active {
+  transform: translateY(1px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .el-button:not(.is-link):not(.is-text) {
+    transition: none;
+  }
+  .el-button:not(.is-link):not(.is-text):not(.is-disabled):not(.is-loading):active {
+    transform: none;
+  }
+}
+.el-input__wrapper.is-focus,
+.el-textarea__inner:focus,
+.el-select__wrapper.is-focused {
+  box-shadow:
+    0 0 0 1px var(--el-color-primary) inset,
+    0 0 0 3px rgba(var(--el-color-primary-rgb), 0.22);
+}
+/*
+ * Element Plus 默认按钮高度写死 32px，改成跟随 --el-component-size，和输入框同高。
+ * 用 :where() 把特异性压到 (0,1,0)：组件里的 scoped 覆盖（如登录卡片 46px 主按钮）才能生效
+ */
+.el-button:where(:not(.is-link):not(.is-text):not(.is-circle):not(.el-button--small):not(.el-button--large)) {
+  height: var(--el-component-size);
+  padding: 0 16px;
+}
+.el-button--large:not(.is-link):not(.is-text) {
+  --el-button-size: var(--el-component-size-large);
+  padding: 0 22px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+/* 单选按钮组 / 下拉框同样写死了 32px，跟随 --el-component-size，工具栏里和按钮对齐 */
+.el-radio-button:not(.el-radio-button--small):not(.el-radio-button--large) .el-radio-button__inner {
+  display: inline-flex;
+  align-items: center;
+  height: var(--el-component-size);
+  padding: 0 16px;
+}
+.el-select:not(.el-select--small):not(.el-select--large) .el-select__wrapper {
+  min-height: var(--el-component-size);
+}
+/* 输入类圆角 8px：Element Plus 在组件上重新声明了 --el-input-border-radius，写在 :root 上会被盖掉 */
+.el-input,
+.el-textarea,
+.el-date-editor,
+.el-autocomplete {
+  --el-input-border-radius: 8px;
+}
+.el-select__wrapper {
+  border-radius: 8px;
+}
+.el-input-number__decrease {
+  border-radius: 8px 0 0 8px;
+}
+.el-input-number__increase {
+  border-radius: 0 8px 8px 0;
+}
+/* 表格单元格里的输入框 / 下拉保持紧凑，不撑高行（单元格按钮都是 link，不受影响） */
+.el-table {
+  --el-component-size: 32px;
+}
+
+/* ---------- 表单：与登录卡片同一标准（42px 输入框、加粗标签、46px 主按钮） ---------- */
+.el-form {
+  --el-component-size: 42px;
+}
+/* 筛选栏（inline）保持 40px，和工具栏按钮对齐 */
+.el-form--inline {
+  --el-component-size: 40px;
+}
+.el-form-item__label {
+  font-weight: 600;
+}
+/* 横排标签：行高跟控件一致，否则标签会比输入框偏上 */
+.el-form-item--default .el-form-item__label,
+.el-form-item--default .el-form-item__content {
+  line-height: var(--el-component-size);
+}
+.el-form-item--default .el-form-item__label {
+  height: var(--el-component-size);
+}
+/* 表单项里的说明文字 / 单位不继承 42px 行高，换行后行距正常 */
+.el-form-item__content .muted,
+.el-form-item__content .unit {
+  line-height: 20px;
+}
+/* 多行内容（textarea / 文件选择）：标签对齐第一行，而不是整块的中线 */
+.el-form-item--default:has(.el-textarea, .file-box) .el-form-item__label {
+  line-height: 32px;
+}
+/* 顶部标签：标签紧贴输入框 */
+.el-form--label-top .el-form-item__label {
+  height: auto;
+  line-height: 20px;
+  margin-bottom: 8px;
+}
+/* 独立表单（非筛选栏）的提交按钮：46px、圆角 10px */
+.el-form:not(.el-form--inline) .el-form-item__content > .el-button--primary:not(.is-link):not(.is-text):not(.is-plain):not(.el-button--small) {
+  height: var(--el-component-size-large);
+  padding: 0 24px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* ---------- tag / 分页 / tabs ---------- */
+.el-tag {
+  --el-tag-border-radius: 6px;
+}
+/* 页码按钮默认 32px：跟随 --el-component-size，和每页条数下拉对齐（small 分页不受影响） */
+.el-pagination:not(.el-pagination--small) {
+  --el-pagination-button-height: var(--el-component-size);
+  --el-pagination-button-width: var(--el-component-size);
+}
+.el-pagination {
+  --el-pagination-border-radius: 8px;
+  --el-pagination-bg-color: transparent;
+  --el-pagination-button-bg-color: var(--el-fill-color-blank);
+  --el-pagination-button-disabled-bg-color: transparent;
+}
+.el-tabs__nav-wrap::after {
+  height: 1px;
+  background-color: var(--glass-hairline);
+}
+.el-tabs__active-bar {
+  border-radius: 2px;
+}
+.el-tabs__item.is-active {
+  font-weight: 600;
+}
+
+/* ---------- 骨架屏：半透明底色，叠在玻璃面上不发灰 ---------- */
+.el-skeleton {
+  --el-skeleton-color: rgba(0, 0, 0, 0.06);
+  --el-skeleton-to-color: rgba(0, 0, 0, 0.11);
+}
+html.dark .el-skeleton {
+  --el-skeleton-color: rgba(255, 255, 255, 0.07);
+  --el-skeleton-to-color: rgba(255, 255, 255, 0.13);
+}
+.el-skeleton__item:not(.el-skeleton__circle) {
+  border-radius: 6px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .el-skeleton.is-animated .el-skeleton__item {
+    animation: none;
+  }
+}
+
+/* ---------- 键盘焦点：统一 :focus-visible 描边（鼠标点击不显示） ---------- */
+.el-button:focus-visible,
+.el-menu-item:focus-visible,
+.el-sub-menu__title:focus-visible,
+.el-radio-button__inner:focus-visible,
+.el-switch:focus-visible,
+.el-pagination button:focus-visible,
+[role="button"]:focus-visible {
+  outline: 2px solid var(--el-color-primary);
+  outline-offset: 2px;
+}
+
+/*
+ * is-link 按钮默认只有文字大小。手机和触屏设备上把真实点击盒扩到 44px，
+ * 但保留无边框外观，避免顶栏和表格操作看起来变重。
+ */
+@media (max-width: 768px), (pointer: coarse) {
+  .el-button.is-link {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 8px;
+  }
+}
+
+/* 窄屏下日期范围选择器双面板纵向堆叠，避免右侧面板裁出视口 */
+@media (max-width: 768px) {
+  .el-picker__popper.el-popper {
+    max-width: calc(100vw - 16px);
+  }
+  .el-date-range-picker {
+    width: min(322px, calc(100vw - 24px)) !important;
+    max-width: calc(100vw - 24px);
+  }
+  .el-date-range-picker .el-picker-panel__body {
+    min-width: 0 !important;
+    display: flex;
+    flex-direction: column;
+    max-height: 75vh;
+    overflow-y: auto;
+  }
+  .el-date-range-picker .el-date-range-picker__content {
+    float: none !important;
+    width: 100% !important;
+  }
+  .el-date-range-picker .el-date-range-picker__content.is-left {
+    border-right: none !important;
+    border-bottom: 1px solid var(--el-datepicker-inner-border-color);
+  }
+}

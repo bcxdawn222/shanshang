@@ -1,0 +1,67 @@
+/* 商家仅补充布局；颜色、毛玻璃和控件样式统一继承 glass.css。 */
+.merchant-console .merchant-shell { min-height: 100dvh; }
+.merchant-console .merchant-shell > .el-container { min-width: 0; }
+.merchant-console .merchant-shell .aside-brand { padding: 27px 18px 10px; justify-content: center; }
+.merchant-console .merchant-shell .aside-brand .name { font-size: 20px; letter-spacing: 0; }
+.merchant-console .merchant-shell .aside-brand .logo { width: 28px; height: 28px; }
+.merchant-console .merchant-shell .role { margin: 0; padding: 0 16px 24px; text-align: center; }
+.merchant-console .merchant-shell .menu { padding-top: 16px; }
+.merchant-console .merchant-shell .menu > .el-menu-item,
+.merchant-console .nav-drawer .menu > .el-menu-item {
+  height: 46px; margin: 6px 12px; padding: 0 16px !important; font-size: 14px;
+}
+.merchant-console .merchant-shell .header {
+  --glass-navbar-height: 72px; --glass-navbar-padding: 0 28px;
+}
+.merchant-console .merchant-shell .header .title { font-size: 20px; }
+.merchant-console .merchant-shell .main { padding: 24px 28px; }
+.merchant-console .el-button:focus-visible, .merchant-console .el-menu-item:focus-visible {
+  outline: 2px solid var(--el-color-primary); outline-offset: 2px;
+}
+.merchant-console .el-table .el-table__cell { padding: 12px 0; }
+.merchant-console .el-pagination { flex-wrap: wrap; gap: 8px; }
+.merchant-console .el-descriptions__label, .merchant-console .el-descriptions__content { overflow-wrap: anywhere; }
+.merchant-console .section-title { margin: 0; padding: 0 0 18px; font-size: 16px; font-weight: 500; line-height: 24px; }
+.merchant-console .merchant-section { padding: 20px 0; border-bottom: 1px solid var(--glass-edge); min-width: 0; }
+.merchant-console .settings-back {
+  display: flex; align-items: center; gap: 16px; margin-bottom: 24px;
+  padding-bottom: 16px; border-bottom: 1px solid var(--glass-edge); font-size: 14px;
+}
+.merchant-console .settings-back span { color: var(--el-text-color-secondary); }
+.merchant-console .stats-panel.merchant-stats { display: flex; flex-direction: column; }
+.merchant-console .merchant-stats > .page-head { order: 0; }
+.merchant-console .merchant-stats > .metrics {
+  order: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 4px 0 24px !important;
+  gap: 16px;
+}
+.merchant-console .merchant-stats > .metrics > .el-col {
+  width: 100%; max-width: none; padding: 0 !important;
+}
+.merchant-console .merchant-stats .stat-card {
+  margin: 0; min-height: 102px;
+}
+.merchant-console .merchant-stats .stat-value { font-size: 26px; line-height: 36px; }
+.merchant-console .merchant-stats .garment-breakdown { order: 2; }
+.merchant-console .merchant-stats .trend-panel { order: 3; }
+.merchant-console .merchant-stats .trend-panel .metric-switch { display: none; }
+.merchant-console .merchant-stats .trend-panel .el-card__body {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px;
+}
+.merchant-console .merchant-stats .trend-charts { display: contents; }
+.merchant-console .merchant-stats .trend-charts h3 { font-size: 14px; font-weight: 500; margin: 0 0 12px; }
+@media (max-width: 1100px) {
+  .merchant-console .merchant-shell .main { padding: 20px; }
+  .merchant-console .merchant-shell .header { --glass-navbar-padding: 0 20px; }
+}
+@media (max-width: 768px) {
+  .merchant-console .merchant-shell .header { --glass-navbar-height: 60px; --glass-navbar-padding: 0 12px; }
+  .merchant-console .merchant-shell .header .title { font-size: 17px; }
+  .merchant-console .merchant-shell .main { padding: 16px 12px; }
+  .merchant-console .merchant-shell .user { gap: 6px; }
+  .merchant-console .merchant-shell .user-sep { display: none; }
+  .merchant-console .merchant-stats .trend-panel .el-card__body { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  .merchant-console .merchant-stats > .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .merchant-console .merchant-stats .stat-card > .el-card__body { padding: 12px; }
+  .merchant-console .merchant-stats .stat-value { font-size: 22px; }
+  .merchant-console .el-pagination .el-pagination__sizes { margin: 0; }
+}

@@ -1,11 +1,10 @@
 import { getSettings } from '../lib/settings.js';
 
 export default async function publicRoutes(app, { ctx }) {
-  const { db, config, now } = ctx;
+  const { db, now } = ctx;
 
   app.get('/health', async () => ({
     ok: true,
-    xmaxKeyConfigured: Boolean(config.xmax.apiKey && config.xmax.apiBase),
     now: new Date(now()).toISOString(),
   }));
 

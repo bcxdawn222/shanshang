@@ -1,0 +1,36 @@
+.voice-agent {
+  position: fixed; z-index: 45; left: 24px; bottom: 26px; display: flex;
+  flex-direction: column; align-items: flex-start; gap: 10px;
+  max-width: min(360px, calc(100vw - 48px)); color: #202124; letter-spacing: 0;
+}
+.voice-buttons { display: flex; gap: 10px; align-items: center; }
+.voice-mic, .voice-stop, .voice-send {
+  display: grid; place-items: center; flex: none; cursor: pointer;
+  border: 1px solid #d2d9dc; background: #fff; color: #146951;
+  box-shadow: 0 4px 20px #172d2520; padding: 0;
+}
+.voice-mic { width: 72px; height: 72px; border-radius: 50%; touch-action: none; }
+.voice-mic svg { width: 30px; height: 30px; }
+.voice-stop, .voice-send { width: 48px; height: 48px; border-radius: 8px; }
+.voice-stop svg, .voice-send svg { width: 21px; height: 21px; }
+.voice-agent [hidden] { display: none !important; }
+.voice-subtitle { margin: 0; padding: 10px 14px; border-radius: 8px; background: #ffffffed;
+  max-width: 100%; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; box-shadow: 0 3px 18px #00000012; }
+.voice-subtitle:empty { display: none; }
+.voice-text { display: flex; align-items: center; gap: 8px; width: 100%; }
+.voice-text input { min-width: 0; width: 100%; height: 48px; padding: 8px 12px; color: #202124;
+  border: 1px solid #c9d3ce; background: #fff; border-radius: 8px; font: inherit; font-size: 16px; }
+.voice-agent[data-state="recording"] .voice-mic { color: #fff; background: #b62f47; border-color: #b62f47; }
+.voice-agent[data-state="speaking"] .voice-mic { color: #fff; background: #146951; }
+.voice-agent button:disabled { opacity: .6; cursor: default; }
+.voice-agent button:focus-visible { outline: 3px solid #146951; outline-offset: 4px; }
+.voice-confirm .glass-modal-card { width: min(640px, calc(100vw - 32px)); }
+.voice-confirm .glass-modal-title { font-size: 24px; line-height: 1.4; overflow-wrap: anywhere; }
+.voice-confirm-actions { display: flex; gap: 16px; }
+.voice-confirm-actions .btn { flex: 1; min-height: 72px; font-size: 22px; white-space: normal; }
+@media (max-width: 600px) {
+  .voice-agent { left: 12px; bottom: 16px; max-width: min(250px, calc(100vw - 190px)); }
+  .voice-mic { width: 60px; height: 60px; }
+  .voice-subtitle { font-size: 14px; }
+  .voice-confirm-actions { flex-direction: column-reverse; }
+}

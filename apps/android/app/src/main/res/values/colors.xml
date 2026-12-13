@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="kiosk_bg">#0B0F19</color>
+    <color name="kiosk_surface">#161D2E</color>
+    <color name="kiosk_accent">#2563EB</color>
+    <color name="kiosk_text">#F8FAFC</color>
+    <color name="kiosk_muted">#94A3B8</color>
+</resources>

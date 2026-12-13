@@ -1,8 +1,10 @@
+import { editionView } from '../lib/edition.ts';
 import { getAccountView } from '../lib/accounts.js';
 import { writeAudit } from '../lib/audit.js';
 import { HttpError, isUniqueViolation } from '../lib/http.js';
 import { dummyVerify, hashPassword, verifyPassword } from '../lib/password.js';
 import { SESSION_COOKIE, createSession, revokeAllSessions, revokeSession } from '../lib/session.js';
+import { featureStates } from '../lib/merchantFeatures.ts';
 
 const loginBody = {
   type: 'object',
@@ -54,7 +56,13 @@ export default async function authRoutes(app, { ctx }) {
     const key = `${request.ip}|${role}|${username.toLowerCase()}`;
     const left = limiters.login.lockedFor(key);
     if (left > 0) {
+      ctx.security.signals.record('auth.limited', request, { action: 'limited' });
       throw new HttpError(429, 'LOGIN_LOCKED', `登录失败次数过多，请 ${Math.ceil(left / 60_000)} 分钟后再试`);
+    }
+    if (limiters.loginIp && !limiters.loginIp.hit(request.ip)) {
+      ctx.security.signals.record('auth.limited', request, { action: 'limited' });
+      const waitMin = Math.max(1, Math.ceil(limiters.loginIp.retryAfterSeconds(request.ip) / 60));
+      throw new HttpError(429, 'LOGIN_LOCKED', `登录尝试过于频繁，请 ${waitMin} 分钟后再试`);
     }
 
     const row = db.prepare('SELECT id, password_hash, status FROM account WHERE username = ? AND role = ?').get(username, role);
@@ -64,10 +72,17 @@ export default async function authRoutes(app, { ctx }) {
       throw new HttpError(401, 'BAD_CREDENTIALS', role === 'admin' ? '账号或口令错误' : '用户名或密码错误');
     }
     limiters.login.reset(key);
-    if (row.status === 'disabled') throw new HttpError(403, 'ACCOUNT_DISABLED', '账号已停用，请联系管理员');
-
-    setSessionCookie(reply, createSession(db, row.id, { ttlMs: config.sessionTtlMs, now }));
-    if (role === 'admin') writeAudit(db, { actorId: row.id, action: 'admin.login', ip: request.ip, now: now() });
+    const sessionToken = db.transaction(() => {
+      const current = db.prepare('SELECT id, password_hash, status FROM account WHERE id = ? AND role = ?').get(row.id, role);
+      if (!current || current.password_hash !== row.password_hash) {
+        throw new HttpError(401, 'BAD_CREDENTIALS', role === 'admin' ? '账号或口令错误' : '用户名或密码错误');
+      }
+      if (current.status === 'disabled') throw new HttpError(403, 'ACCOUNT_DISABLED', '账号已停用，请联系管理员');
+      const token = createSession(db, row.id, { ttlMs: config.sessionTtlMs, now });
+      if (role === 'admin') writeAudit(db, { actorId: row.id, action: 'admin.login', ip: request.ip, now: now() });
+      return token;
+    })();
+    setSessionCookie(reply, sessionToken);
     return { account: getAccountView(db, row.id) };
   }
 
@@ -76,7 +91,10 @@ export default async function authRoutes(app, { ctx }) {
 
   // 商家自助注册，注册后为“待审核”（ACC-02）
   app.post('/auth/merchant/register', { schema: { body: registerBody } }, async (request, reply) => {
-    if (!limiters.register.hit(request.ip)) throw new HttpError(429, 'TOO_MANY_REQUESTS', '注册过于频繁，请稍后再试');
+    if (!limiters.register.hit(request.ip)) {
+      ctx.security.signals.record('reg.limited', request, { action: 'limited' });
+      throw new HttpError(429, 'TOO_MANY_REQUESTS', '注册过于频繁，请稍后再试');
+    }
     const { username, password, contact = '' } = request.body;
     const brandName = request.body.brandName.trim();
     if (!brandName) throw new HttpError(400, 'BAD_REQUEST', '品牌名称不能为空');
@@ -120,25 +138,38 @@ export default async function authRoutes(app, { ctx }) {
 
   app.get('/auth/me', async (request) => {
     if (!request.account) throw new HttpError(401, 'UNAUTHENTICATED', '请先登录');
-    return { account: getAccountView(db, request.account.id) };
+    const features = request.account.role === 'merchant' ? featureStates(db, request.account.id, now()) : null;
+    return { account: getAccountView(db, request.account.id), edition: editionView(db, ctx.config, request.account), features };
   });
 
   // 改密后所有旧会话失效，当前设备重新签发一个会话（SET-01）
   app.post('/auth/password', { schema: { body: passwordBody } }, async (request, reply) => {
     const account = request.account;
     if (!account) throw new HttpError(401, 'UNAUTHENTICATED', '请先登录');
+    const pwdKey = `${account.id}|${request.ip}`;
+    const left = limiters.password?.lockedFor(pwdKey) ?? 0;
+    if (left > 0) {
+      ctx.security.signals.record('auth.limited', request, { action: 'limited' });
+      throw new HttpError(429, 'TOO_MANY_REQUESTS', `原密码验证失败次数过多，请 ${Math.ceil(left / 60_000)} 分钟后再试`);
+    }
     const row = db.prepare('SELECT password_hash FROM account WHERE id = ?').get(account.id);
     if (!(await verifyPassword(request.body.oldPassword, row.password_hash))) {
+      limiters.password?.fail(pwdKey);
       throw new HttpError(400, 'BAD_OLD_PASSWORD', '原密码不正确');
     }
+    limiters.password?.reset(pwdKey);
     const hash = await hashPassword(request.body.newPassword);
     const t = now();
-    db.transaction(() => {
-      db.prepare('UPDATE account SET password_hash = ?, updated_at = ? WHERE id = ?').run(hash, t, account.id);
+    const newSession = db.transaction(() => {
+      const updated = db
+        .prepare("UPDATE account SET password_hash = ?, updated_at = ? WHERE id = ? AND password_hash = ? AND status != 'disabled'")
+        .run(hash, t, account.id, row.password_hash);
+      if (updated.changes !== 1) throw new HttpError(401, 'UNAUTHENTICATED', '账号状态或凭据已变更，请重新登录');
       revokeAllSessions(db, account.id);
       writeAudit(db, { actorId: account.id, action: 'account.password_change', targetType: 'account', targetId: account.id, ip: request.ip, now: t });
+      return createSession(db, account.id, { ttlMs: config.sessionTtlMs, now });
     })();
-    setSessionCookie(reply, createSession(db, account.id, { ttlMs: config.sessionTtlMs, now }));
+    setSessionCookie(reply, newSession);
     return { ok: true };
   });
 }

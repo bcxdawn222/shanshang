@@ -1,0 +1,73 @@
+﻿# 闪裳列表折叠与数量限制取消
+
+日期：2026-11-25。状态：已上线，版本 20261125-000410-flash-list-mirror。
+
+## 使用变化
+
+- 选衣页右侧新增“闪裳列表”，默认收起为显示名称和件数的小长方形。
+- 点击名称展开，再点收起。展开时可查看两列服饰图片、移除单件、清空列表和开始试穿。
+- 点击列表中的服饰图片可以直接试穿该件；“开始试穿”从列表第一件开始。
+- 取消原来的六件数量上限，保留去重、移除和清空操作。不改变试穿计时或收费规则。
+- 切换分类后保留已选服饰，当前分类没有商品时也能打开列表。
+- 列表内部滚动，不挤压或缩放商品图片；返回选衣页保留本次选择，退出整个选衣流程后按原逻辑清除。
+- 试穿页名称同步改为“闪裳列表”，显示实际件数，不再显示“/6”。
+- 保留前一轮镜像优先、后台连续结果就绪后原尺寸替换、硬件调焦修改。
+
+## 本地验证
+
+- 正式构建在 1080×1920、1440×900、390×844、320×740 下通过。
+- 每种尺寸实际加入 32 件，验证折叠和展开、内部滚动、原商品尺寸不变、空分类保留、移除、清空、试穿及返回。
+- 镜像优先专项通过：镜像先绘制，后台等待时持续更新，静止结果不接替，连续结果按原尺寸接替，提前退出取消启动。
+- 硬件设置专项、试穿计时和领券回归、类型检查及设备网页构建通过。
+- 测试使用隔离模拟数据，没有连接生产生成或写入正式业务数据。
+- 本地验证完成后已部署设备网页，没有更新客户端安装包。
+
+## 上线核对
+
+- 经用户确认后发布设备网页，上一版本为 20261124-033421-garment-review。
+- 发布脚本创建新版本目录并切换入口，具备条件回滚；未重启服务端。
+- 对照本地构建核对服务器全部 30 个设备资源和 97 个后台资源，并核对 104 个公网 HTML、JS、CSS 资源。
+- 另从服务器核对正式 HTTPS 首页、入口 JS、CSS、健康接口和下载页，均通过。
+- 发布前后服务端源码、后台资源、环境配置哈希一致，服务端进程 PID 未变。
+- 数据库完整性及外键检查通过，服饰数量仍为 105 件；未执行数据库迁移。
+- 安装包仍为 1.0.7。设备刷新网页即可更新，不需要重新安装客户端。
+- 未在生产环境申请生成密钥、运行付费试穿或写入测试业务数据。现场摄像头流畅度和硬件调焦能力仍需在广告机上确认。
+
+发布日志：
+D:\Desktop\赛博换装\shanshang\logs\deploy-device-20261125-000410-flash-list-mirror.log
+
+完整资源核对：
+D:\Desktop\赛博换装\shanshang\logs\device-release-check-20261125-000442.log
+
+HTTPS 和未变更范围核对：
+D:\Desktop\赛博换装\shanshang\logs\deploy-flash-mirror-https-20261125.log
+
+## 文件和证据
+
+列表实现：
+D:\Desktop\赛博换装\shanshang\apps\device\src\views\flashList.js
+D:\Desktop\赛博换装\shanshang\apps\device\src\views\flashList.css
+D:\Desktop\赛博换装\shanshang\apps\device\src\views\browse.js
+D:\Desktop\赛博换装\shanshang\apps\device\src\views\tryonWardrobe.ts
+D:\Desktop\赛博换装\shanshang\apps\device\src\views\tryon.js
+
+正式构建列表测试：
+D:\Desktop\赛博换装\shanshang\logs\home-entry-check-20261125-000108-339484.log
+
+正式构建镜像测试：
+D:\Desktop\赛博换装\shanshang\logs\home-entry-check-20261125-000126-125452.log
+
+硬件设置专项：
+D:\Desktop\赛博换装\shanshang\logs\home-entry-check-20261124-235924-836698.log
+
+类型检查：
+D:\Desktop\赛博换装\shanshang\logs\typecheck-20261124-235836-709305.log
+
+构建：
+D:\Desktop\赛博换装\shanshang\logs\build-20261124-235924-831699.log
+
+展开和收起截图目录：
+D:\Desktop\赛博换装\shanshang\logs\flash-list
+
+前一轮镜像与调焦说明：
+D:\Desktop\赛博换装\shanshang\docs\05-项目状态\2026-11-24-镜像优先与硬件调焦修正.md

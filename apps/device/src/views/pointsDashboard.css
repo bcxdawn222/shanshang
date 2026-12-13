@@ -1,0 +1,24 @@
+.points-dashboard .glass-modal-card { width: min(960px, 94vw); max-height: 92vh; }
+.points-dashboard .points-locale { width: 64px; min-width: 64px; height: 64px; padding: 0; font-size: 24px; }
+.points-dashboard .glass-modal-body { overflow-y: auto; }
+.points-dashboard-body { display: grid; gap: 20px; color: #17233b; }
+.points-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; }
+.points-balance { display: grid; text-align: center; gap: 8px; padding: 20px; border-radius: 20px; background: #e7effb; }
+.points-balance strong { font-size: 56px; font-variant-numeric: tabular-nums; }
+.points-warning { padding: 20px; background: #fff0d5; border: 2px solid #a95c00; color: #663800; border-radius: 16px; font-size: 24px; }
+.points-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.points-summary > div { display: grid; gap: 8px; padding: 20px; background: #edf3fa; border-radius: 16px; }
+.points-summary strong { font-size: 32px; }
+.points-records { display: grid; gap: 12px; }
+.points-record { display: flex; align-items: center; gap: 16px; padding: 16px; background: #f0f4f9; border-radius: 16px; }
+.points-record img { border-radius: 8px; object-fit: cover; flex: none; }
+.points-record-main { display: grid; gap: 8px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.points-record-main span { font-size: 20px; color: #46556b; }
+.points-record-numbers { display: grid; gap: 12px; text-align: right; font-size: 24px; font-variant-numeric: tabular-nums; }
+.points-recharge { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 20px; padding: 20px; border: 1px solid #c6d4e7; border-radius: 16px; }
+.points-recharge h3, .points-recharge > p { flex-basis: 100%; margin: 0; text-align: center; }.points-recharge img { object-fit: contain; }
+.points-low-modal .glass-modal-card { width: min(800px, 92vw); }.points-low-modal .points-balance { margin-bottom: 24px; }
+.points-low-modal .points-low-actions { display: grid; gap: 16px; margin-top: 24px; }
+@media (max-width: 650px) { .points-record { flex-wrap: wrap; }.points-record-numbers { width: 100%; text-align: left; grid-template-columns: 1fr 1fr; }.points-summary strong { font-size: 24px; } }
+
+.cellular-prompt .glass-modal-card { width: min(800px, 92vw); }.cellular-prompt .glass-modal-body { font-size: 28px; line-height: 1.5; }

@@ -1,0 +1,10 @@
+{
+  "oversized": {
+    "count": 3,
+    "files": {
+      "apps/admin/src/views/admin/CharacterAds.vue": 2,
+      "apps/admin/src/views/admin/Devices.vue": 1
+    }
+  },
+  "note": "may only shrink"
+}

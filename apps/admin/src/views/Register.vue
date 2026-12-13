@@ -26,7 +26,7 @@
 <script setup>
 import { reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
-import { api } from '../api.js';
+import { api, bumpSessionEpoch } from '../api.js';
 import AuthFrame from '../components/AuthFrame.vue';
 import { store } from '../store.js';
 
@@ -50,13 +50,16 @@ const rules = {
 };
 
 async function submit() {
-  if (!(await formRef.value.validate().catch(() => false))) return;
+  if (loading.value) return;
   loading.value = true;
   error.value = '';
   try {
+    if (!(await formRef.value.validate().catch(() => false))) return;
     const { confirm, ...body } = form;
     const { account } = await api('auth/merchant/register', { method: 'POST', body });
+    bumpSessionEpoch();
     store.account = account;
+    store.loaded = true;
     router.replace('/merchant');
   } catch (e) {
     error.value = e.message;
@@ -70,10 +73,11 @@ async function submit() {
 .err {
   margin-bottom: 12px;
 }
+/* 没有 .hint，链接直接接在按钮下方，间距与登录页 .hint 一致 */
 .links {
-  margin-top: 14px;
+  margin-top: 16px;
   text-align: center;
   font-size: 13px;
-  color: #888;
+  color: var(--el-text-color-secondary);
 }
 </style>
